@@ -11,7 +11,7 @@ function updateSlaveSelection(r){
  const preview=document.querySelector('#slave-preview');
  const ready=myTurn&&SlaveRules.canPlay(chosen,g.top);
  const slap=ready&&g.top&&chosen.length!==g.top.count;
- if(preview){preview.hidden=!myTurn;preview.classList.toggle('ready',ready);preview.innerHTML=`<p>${chosen.length?(ready?(slap?'พร้อมตบ!':'พร้อมลงไพ่'):'เลือกชุดไพ่ให้ครบก่อนลง'):'เลือกไพ่จากมือเพื่อเตรียมลง'}</p><div class="pile-cards">${chosen.map(c=>card(c)).join('')}</div>${chosen.length?'<button type="button" class="secondary" data-clear-selection>ยกเลิกการเลือก</button>':''}`;}
+ if(preview){preview.hidden=!myTurn;preview.classList.toggle('ready',ready);preview.innerHTML=`<p>${chosen.length?(ready?(slap?'พร้อมตบ!':'พร้อมลงไพ่'):'เลือกชุดไพ่ให้ครบก่อนลง'):'เลือกไพ่จากมือเพื่อเตรียมลง'}</p><div class="pile-cards">${chosen.map(c=>card(c)).join('')}</div>${chosen.length?'<div class="slave-actions"><button type="button" class="cancel-selection" data-clear-selection>ยกเลิกการเลือก</button><button type="button" class="play-selection" data-do="play">ลงไพ่ที่เลือก</button></div>':''}`;}
  const button=document.querySelector('[data-do="play"]');if(button){button.disabled=!ready;button.textContent=slap?'ตบด้วยไพ่ที่เลือก':'ลงไพ่ที่เลือก';}
  const hint=document.querySelector('#slave-hint');if(hint)hint.textContent=!myTurn?'รอถึงตาของคุณ':moves.length?'กรอบเขียว = ไพ่ที่ใช้ลงได้ • กรอบม่วง = ไพ่ที่เลือก • ตองตบเดี่ยว / สี่ใบตบคู่':'ไม่มีชุดไพ่ที่ลงได้ในตานี้ กดผ่าน';
 }
