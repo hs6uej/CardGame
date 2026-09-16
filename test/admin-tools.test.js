@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {manageAdmin} from '../admin-tools.js';
+import {forumService} from '../forum.js';
+test('admin creates a normal member without altering sessions and rejects invalid accounts',()=>{
+ const admin={id:'a',username:'admin',role:'admin'};const db={users:[admin]};let saves=0;
+ const sessions=new Map([['admin-session',{id:'a'}]]);
+ const run=(body,actor=admin)=>manageAdmin({db,rooms:new Map(),sessions,save:()=>saves++},body,actor);
+ const body={action:'create-user',username:'new_member',name:'สมาชิกใหม่',password:'password123',confirmPassword:'password123',role:'admin',credits:999999};
+ assert.throws(()=>run(body,{id:'u',role:'user'}));
+ assert.throws(()=>run({...body,password:'short',confirmPassword:'short'}));
+ assert.throws(()=>run({...body,confirmPassword:'mismatch'}));
+ assert.throws(()=>run({...body,username:'bad name'}));
+ assert.throws(()=>run({...body,name:' '}));
+ assert.equal(db.users.length,1);
+ run(body);const created=db.users[1];assert.equal(created.role,'user');assert.equal(created.credits,1000);assert.equal(created.name,'สมาชิกใหม่');assert.notEqual(created.password,body.password);assert.equal(sessions.size,1);assert.equal(sessions.get('admin-session').id,'a');
+ assert.throws(()=>run({...body,username:'NEW_MEMBER'}));assert.equal(saves,1);
+});
+test('admin changes roles, removes accounts, kicks players and closes rooms',()=>{
+ const admin={id:'a',role:'admin'},user={id:'u',role:'user'};const db={users:[admin,user]};const rooms=new Map(),sessions=new Map([['token',{id:'u'}]]);let saved=0;const context={db,rooms,sessions,save:()=>saved++};const run=(body,actor=admin)=>manageAdmin(context,body,actor);
+ assert.throws(()=>run({action:'role',id:'u',role:'admin'},user));
+ assert.throws(()=>run({action:'role',id:'a',role:'user'}));assert.throws(()=>run({action:'delete-user',id:'a'}));
+ assert.throws(()=>run({action:'role',id:'u',role:'guest'}));
+ run({action:'role',id:'u',role:'admin'});assert.equal(user.role,'admin');assert.equal(sessions.size,0);
+ run({action:'role',id:'u',role:'user'});
+ rooms.set('r',{id:'r',host:'u',players:['u','a'],state:{done:false,winners:['u']}});
+ run({action:'kick',roomId:'r',id:'u'});assert.equal(rooms.get('r').host,'a');assert.equal(rooms.get('r').state.done,true);assert.deepEqual(rooms.get('r').state.winners,[]);assert.equal(rooms.get('r').settled,true);
+ rooms.get('r').players.push('u');sessions.set('token',{id:'u'});run({action:'delete-user',id:'u'});assert.equal(db.users.length,1);assert.equal(sessions.size,0);assert.deepEqual(rooms.get('r').players,['a']);
+ run({action:'close-room',roomId:'r'});assert.equal(rooms.size,0);assert.ok(saved>=3);
+});
+test('category administration checks privileges and moves existing topics',()=>{
+ const db={users:[]};const handle=forumService(db,()=>{});const call=(body,role='admin')=>{let result;handle({method:'POST'},new URL('http://localhost/api/forum'),body,{id:'a',role},(status,data)=>result={status,...data});return result;};
+ assert.equal(call({action:'rename-category',categoryId:'friends',name:'เพื่อนใหม่'},'user').status,403);
+ call({action:'rename-category',categoryId:'friends',name:'เพื่อนใหม่'});assert.equal(db.forum.categories[0].name,'เพื่อนใหม่');
+ assert.throws(()=>call({action:'rename-category',categoryId:'friends',name:'เรื่องทั่วไป'}));
+ call({action:'topic',categoryId:'friends',title:'หาเพื่อนเล่น',body:'สวัสดี'});
+ assert.throws(()=>call({action:'delete-category',categoryId:'friends'}));
+ call({action:'delete-category',categoryId:'friends',destinationId:'general'});assert.equal(db.forum.categories.length,1);assert.equal(db.forum.topics[0].categoryId,'general');
+ assert.throws(()=>call({action:'delete-category',categoryId:'general'}));
+});

@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {deck,start,act,score} from '../game.js';
+test('deck has 52 unique cards and correct slave ordering',()=>{const d=deck();assert.equal(new Set(d.map(c=>c.id)).size,52);assert.equal(Math.min(...d.filter(c=>c.v===3).map(c=>c.rank)),0);assert.equal(Math.max(...d.filter(c=>c.v===2).map(c=>c.rank)),51);});
+test('dealing does not expose duplicated cards',()=>{for(const game of ['uno','slave','pok']){const g=start(game,['a','b','c']);const cards=[...Object.values(g.hands).flat(),...g.deck,...(game==='uno'?[g.top]:[])];assert.equal(cards.length,new Set(cards.map(c=>c.id)).size);}});
+test('out of turn actions rejected',()=>{const g=start('uno',['a','b']);assert.throws(()=>act(g,'b',{type:'draw'}));});
+test('UNO invalid play leaves hand intact',()=>{const g=start('uno',['a','b']);g.top={s:'red',v:1};g.color='red';g.hands.a=[{id:'x',s:'blue',v:2}];assert.throws(()=>act(g,'a',{card:'x'}));assert.equal(g.hands.a.length,1);});
+test('UNO draw two skips opponent and settles last card',()=>{const g=start('uno',['a','b','c']);g.color='red';g.hands.a=[{id:'x',s:'red',v:'+2'}];act(g,'a',{card:'x'});assert.equal(g.hands.b.length,9);assert.equal(g.turn,2);assert.deepEqual(g.winners,['a']);});
+test('slave passes clear pile and return lead',()=>{const g=start('slave',['a','b','c']);g.hands.a=[{id:'x',v:3,rank:0,label:'3♣'},{id:'y',v:4,rank:4}];act(g,'a',{cards:['x']});act(g,'b',{type:'pass'});act(g,'c',{type:'pass'});assert.equal(g.top,null);assert.equal(g.turn,0);});
+test('pok scoring and round completion',()=>{assert.equal(score([{v:1},{v:13},{v:8}]),9);const g=start('pok',['a','b']);while(!g.done)act(g,g.ids[g.turn],{type:'stand'});assert.ok(g.winners.length>0);});

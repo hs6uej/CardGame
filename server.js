@@ -1,0 +1,89 @@
+import {manageAdmin} from './admin-tools.js';
+import {forumService} from './forum.js';
+import http from 'node:http';
+import {readFileSync,writeFileSync,mkdirSync,existsSync,renameSync} from 'node:fs';
+import {resolve,extname} from 'node:path';
+import {randomBytes,scryptSync,timingSafeEqual,randomUUID} from 'node:crypto';
+import {start,act} from './game.js';
+const dir=resolve(process.env.DATA_DIR||'data');mkdirSync(dir,{recursive:true});const file=resolve(dir,'store.json');
+let db=existsSync(file)?JSON.parse(readFileSync(file,'utf8')):{users:[],ledger:[]};
+function save(){writeFileSync(file+'.tmp',JSON.stringify(db));renameSync(file+'.tmp',file);}
+function password(p,salt=randomBytes(16).toString('hex')){return `${salt}:${scryptSync(p,salt,64).toString('hex')}`;}
+function matches(p,hash){return timingSafeEqual(Buffer.from(password(p,hash.split(':')[0])),Buffer.from(hash));}
+function addUser(username,p,role='user'){const u={id:randomUUID(),username,name:username,password:password(p),role,credits:1000,wins:0,played:0,disabled:false};db.users.push(u);save();return u;}
+if(!db.users.some(u=>u.role==='admin')){if(!process.env.ADMIN_PASSWORD||process.env.ADMIN_PASSWORD.length<6)throw Error('Set ADMIN_PASSWORD to at least 6 characters');addUser(process.env.ADMIN_USERNAME||'admin',process.env.ADMIN_PASSWORD,'admin');}
+const sessions=new Map(),rooms=new Map(),limits=new Map(),guests=new Map();
+const findPlayer=id=>db.users.find(u=>u.id===id)||guests.get(id);
+function leaveGuest(id){for(const r of rooms.values()){if(!r.players.includes(id))continue;if(r.state&&!r.state.done){r.state.done=true;r.state.winners=[];r.state.message='ยกเลิกรอบเนื่องจากนักท่องเที่ยวออกจากห้อง';r.settled=true;}r.players=r.players.filter(p=>p!==id);if(!r.players.length)rooms.delete(r.id);else if(r.host===id)r.host=r.players[0];}guests.delete(id);}
+function openSession(res,u,seconds=604800){const token=randomBytes(32).toString('hex');sessions.set(token,{id:u.id,expires:Date.now()+seconds*1000});res.setHeader('Set-Cookie',`session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${seconds}${process.env.COOKIE_SECURE==='true'?'; Secure':''}`);}
+const publicUser=({password,...u})=>u;
+const roomPlayer=u=>({id:u.id,name:u.name,role:u.role,avatar:u.avatar||null});
+function validateAvatar(value){
+ if(value===null)return null;
+ if(typeof value!=='string'||value.length>350000)throw Error('รูปโปรไฟล์ใหญ่เกินไป');
+ const match=value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+ if(!match)throw Error('รองรับรูป PNG, JPEG หรือ WebP เท่านั้น');
+ const bytes=Buffer.from(match[2],'base64');
+ const valid=match[1]==='png'?bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):match[1]==='jpeg'?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP';
+ if(!valid)throw Error('ไฟล์รูปภาพไม่ถูกต้อง');
+ return value;
+}
+function credit(u,n,reason){u.credits+=n;db.ledger.push({id:randomUUID(),userId:u.id,username:u.username,amount:n,reason,at:new Date().toISOString()});if(db.ledger.length>5000)db.ledger.shift();}
+function viewRoom(r,u){const out={id:r.id,name:r.name,game:r.game,host:r.host,stake:r.stake,players:r.players.map(id=>roomPlayer(findPlayer(id))),status:r.state?(r.state.done?'finished':'playing'):'waiting'};if(r.players.includes(u.id)&&r.state){const {deck,discard,hands,...state}=r.state;out.state={...state,hands:Object.fromEntries(Object.entries(hands).map(([id,h])=>[id,id===u.id||r.state.done?h:h.map(()=>({hidden:true}))]))};}return out;}
+function settle(r){if(!r.state.done||r.settled)return;r.settled=true;for(const id of r.players){const u=findPlayer(id);u.played++;if(r.state.winners.includes(id)){u.wins++;if(u.role!=='guest')credit(u,100,'รางวัลชนะ '+r.game);}}save();}
+const handleForum=forumService(db,save);
+const server=http.createServer(async(req,res)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));};try{const url=new URL(req.url,'http://localhost');if(url.pathname==='/health')return send(200,{ok:true});if(!url.pathname.startsWith('/api/')){if(req.method!=='GET')return send(405,{error:'Method not allowed'});const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/theme.css':'theme.css','/forum.js':'forum.js','/admin-tools.js':'admin-tools.js'};const p=files[url.pathname];if(!p)return send(404,{error:'Not found'});res.setHeader('Content-Type',{'html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}[extname(p)]||'text/html; charset=utf-8');return res.end(readFileSync(resolve('public',p)));}
+ if(req.method==='POST'&&req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)return send(403,{error:'Origin rejected'});
+ const ip=req.socket.remoteAddress;const now=Date.now();let rate=limits.get(ip);if(!rate||rate.until<now){rate={n:0,until:now+60000};limits.set(ip,rate);}if(++rate.n>500)return send(429,{error:'คำขอถี่เกินไป กรุณารอสักครู่'});
+ let body={};if(req.method==='POST'){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>(url.pathname==='/api/profile'?400000:16384))return send(413,{error:'ข้อมูลใหญ่เกินไป'});}try{body=JSON.parse(raw||'{}');}catch{return send(400,{error:'ข้อมูลไม่ถูกต้อง'});}}
+ const token=req.headers.cookie?.match(/(?:^|; )session=([a-f0-9]+)/)?.[1];const session=sessions.get(token);let user=session&&session.expires>now?findPlayer(session.id):null;
+ if(user?.disabled)user=null;
+ const route=url.pathname;
+ if(req.method==='POST'&&route==='/api/guest'){
+  if(user)return send(200,{user:publicUser(user)});
+  const guestKey='guest:'+ip;let rate=limits.get(guestKey);if(!rate||rate.until<now){rate={n:0,until:now+60000};limits.set(guestKey,rate);}if(++rate.n>15||guests.size>=1000)return send(429,{error:'กรุณารอสักครู่แล้วลองใหม่'});
+  const id=randomUUID();user={id,name:'นักท่องเที่ยว '+randomBytes(3).toString('hex').toUpperCase(),role:'guest',wins:0,played:0};guests.set(id,user);openSession(res,user,86400);return send(200,{user:publicUser(user)});
+ }
+ if(req.method==='POST'&&['/api/login','/api/register'].includes(route)){const authKey='auth:'+ip;let ar=limits.get(authKey);if(!ar||ar.until<now){ar={n:0,until:now+60000};limits.set(authKey,ar);}if(++ar.n>15)return send(429,{error:'ลองเข้าสู่ระบบใหม่ในหนึ่งนาที'});const {username,password:p}=body;if(typeof username!=='string'||typeof p!=='string'||p.length>128)throw Error('ข้อมูลเข้าสู่ระบบไม่ถูกต้อง');if(route.endsWith('register')){if(!/^[a-zA-Z0-9_]{3,24}$/.test(username)||p.length<8)throw Error('ชื่อใช้ a-z, 0-9 หรือ _ จำนวน 3–24 ตัว และรหัสผ่านอย่างน้อย 8 ตัว');if(db.users.some(u=>u.username.toLowerCase()===username.toLowerCase()))throw Error('ชื่อผู้ใช้นี้ถูกใช้แล้ว');user=addUser(username,p);}else{user=db.users.find(u=>u.username.toLowerCase()===username.toLowerCase());if(!user||user.disabled||!matches(p,user.password))return send(401,{error:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'});}if(session&&guests.has(session.id)){leaveGuest(session.id);sessions.delete(token);}openSession(res,user);return send(200,{user:publicUser(user)});}
+ if(!user)return send(401,{error:'กรุณาเข้าสู่ระบบ'});
+ if(handleForum(req,url,body,user,send))return;
+ if(req.method==='GET'&&route==='/api/state')return send(200,{user:publicUser(user),rooms:[...rooms.values()].map(r=>viewRoom(r,user)),ledger:db.ledger.filter(l=>l.userId===user.id).slice(-30).reverse()});
+ if(req.method==='GET'&&route==='/api/admin'){
+  if(user.role!=='admin')return send(403,{error:'เฉพาะแอดมิน'});
+  const q=(url.searchParams.get('q')||'').trim().toLowerCase().slice(0,100);
+  const requestedPage=Number(url.searchParams.get('page')||1);
+  const pageSize=Number(url.searchParams.get('pageSize')||10);
+  if(!Number.isSafeInteger(requestedPage)||requestedPage<1||![10,25,50].includes(pageSize))throw Error('ข้อมูลแบ่งหน้าไม่ถูกต้อง');
+  const filtered=db.users.filter(u=>u.username.toLowerCase().includes(q)||u.name.toLowerCase().includes(q));
+  const total=filtered.length,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(requestedPage,pages);
+  return send(200,{users:filtered.slice((page-1)*pageSize,page*pageSize).map(publicUser),total,totalUsers:db.users.length,page,pageSize,pages,rooms:[...rooms.values()].map(r=>viewRoom(r,user)),ledger:db.ledger.slice(-100).reverse()});
+ }
+ if(req.method!=='POST')return send(404,{error:'Not found'});
+ if(route==='/api/logout'){if(user.role==='guest')leaveGuest(user.id);sessions.delete(token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
+ if(route==='/api/profile'){if(user.role==='guest')return send(403,{error:'กรุณาเข้าสู่ระบบสมาชิกเพื่อใช้โปรไฟล์'});if(typeof body.name!=='string'||!body.name.trim()||body.name.length>40)throw Error('ชื่อแสดงผลต้องยาว 1–40 ตัว');const avatar=body.avatar===undefined?user.avatar:validateAvatar(body.avatar);user.name=body.name.trim();user.avatar=avatar;save();}
+ else if(route==='/api/password'){
+  if(user.role==='guest')return send(403,{error:'เฉพาะบัญชีสมาชิก'});
+  const key='password:'+user.id;let limit=limits.get(key);if(!limit||limit.until<now){limit={n:0,until:now+60000};limits.set(key,limit);}if(++limit.n>10)return send(429,{error:'กรุณารอหนึ่งนาทีแล้วลองใหม่'});
+  if(typeof body.currentPassword!=='string'||body.currentPassword.length>128||!matches(body.currentPassword,user.password))throw Error('รหัสผ่านเดิมไม่ถูกต้อง');
+  if(typeof body.password!=='string'||body.password.length<8||body.password.length>128)throw Error('รหัสผ่านใหม่ต้องยาว 8–128 ตัว');
+  if(body.password!==body.confirmPassword)throw Error('รหัสผ่านยืนยันไม่ตรงกัน');
+  user.password=password(body.password);save();
+  for(const [key,value]of sessions)if(value.id===user.id)sessions.delete(key);
+  openSession(res,user);
+ }
+ else if(route==='/api/rooms'){if([...rooms.values()].some(r=>r.players.includes(user.id)))throw Error('ออกจากห้องเดิมก่อน');if(rooms.size>=100)throw Error('ห้องเต็มระบบ');if(!['uno','slave','pok'].includes(body.game))throw Error('เลือกเกม');const name=String(body.name||'โต๊ะของ '+user.name).trim().slice(0,50);const id=randomBytes(4).toString('hex').toUpperCase();rooms.set(id,{id,name,game:body.game,host:user.id,players:[user.id],stake:0});}
+ else if(route==='/api/join'){const r=rooms.get(String(body.id).toUpperCase());if(!r)throw Error('ไม่พบห้อง');if([...rooms.values()].some(x=>x.players.includes(user.id)))throw Error('ออกจากห้องเดิมก่อน');if(r.state||r.players.length>=4)throw Error('ห้องกำลังเล่นหรือเต็มแล้ว');r.players.push(user.id);}
+ else if(['/api/leave','/api/start','/api/action'].includes(route)){const r=[...rooms.values()].find(r=>r.players.includes(user.id));if(!r)throw Error('คุณยังไม่ได้เข้าห้อง');if(route==='/api/leave'){if(r.state&&!r.state.done){r.state.done=true;r.state.message='ยกเลิกรอบเนื่องจากผู้เล่นออกจากห้อง';r.state.winners=[];r.settled=true;}r.players=r.players.filter(id=>id!==user.id);if(!r.players.length)rooms.delete(r.id);else if(r.host===user.id)r.host=r.players[0];}else if(route==='/api/start'){if(r.host!==user.id)throw Error('เฉพาะเจ้าของห้อง');if(r.players.length<2)throw Error('ต้องมีผู้เล่นอย่างน้อย 2 คน');if(r.state&&!r.state.done)throw Error('เกมยังไม่จบ');r.state=start(r.game,[...r.players]);r.settled=false;settle(r);}else{if(!r.state)throw Error('ยังไม่เริ่มเกม');act(r.state,user.id,body);settle(r);}}
+ else if(route==='/api/admin'){if(user.role!=='admin')return send(403,{error:'เฉพาะแอดมิน'});if(manageAdmin({db,rooms,sessions,save},body,user))return send(200,{ok:true});const u=db.users.find(u=>u.id===body.id);if(!u)throw Error('ไม่พบผู้ใช้');if(body.action==='credit'){if(!Number.isSafeInteger(body.amount)||Math.abs(body.amount)>1000000||u.credits+body.amount<0)throw Error('จำนวนเครดิตไม่ถูกต้อง');credit(u,body.amount,`แอดมิน ${user.username}: ${String(body.reason||'ปรับเครดิต').slice(0,100)}`);}else if(body.action==='disable'){if(u.role==='admin')throw Error('ระงับบัญชีแอดมินไม่ได้');if([...rooms.values()].some(r=>r.players.includes(u.id)))throw Error('ผู้เล่นยังอยู่ในห้อง');u.disabled=!u.disabled;}else if(body.action==='password'){
+  if(u.role==='admin')throw Error('เมนูนี้เปลี่ยนรหัสผ่านได้เฉพาะสมาชิก');
+  if(typeof body.password!=='string'||body.password.length<8||body.password.length>128)throw Error('รหัสผ่านต้องยาว 8–128 ตัว');
+  if(body.password!==body.confirmPassword)throw Error('รหัสผ่านยืนยันไม่ตรงกัน');
+  u.password=password(body.password);
+  save();
+  for(const [key,value] of sessions)if(value.id===u.id)sessions.delete(key);
+  return send(200,{ok:true});
+ }else throw Error('คำสั่งไม่ถูกต้อง');save();}
+ else return send(404,{error:'Not found'});send(200,{ok:true});
+ }catch(e){send(400,{error:e.message||'เกิดข้อผิดพลาด'});}});
+server.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log(`Card Club on port ${process.env.PORT||3000}`));
+setInterval(()=>{const now=Date.now();for(const [k,v]of sessions)if(v.expires<now){sessions.delete(k);if(guests.has(v.id))leaveGuest(v.id);}for(const [k,v]of limits)if(v.until<now)limits.delete(k);},60000).unref();

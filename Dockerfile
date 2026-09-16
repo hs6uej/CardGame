@@ -1,0 +1,7 @@
+FROM node:22-alpine
+WORKDIR /app
+COPY --chown=node:node package.json server.js game.js forum.js admin-tools.js ./
+COPY --chown=node:node public ./public
+RUN mkdir -p /app/data && chown node:node /app/data
+USER node
+CMD ["node", "server.js"]
