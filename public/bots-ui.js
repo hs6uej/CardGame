@@ -1,0 +1,14 @@
+// Shared bot controls for every table: add a bot with a level picker, list bots, remove them between rounds.
+const BOT_LEVEL_INFO={easy:['ง่าย','เล่นมั่ว ๆ ลืมกด UNO บ้าง เหมาะกับฝึกมือ','🙂'],medium:['กลาง','เล่นตามหลัก ไม่ค่อยพลาด','😎'],hard:['ยาก','คิดก่อนลง เก็บไพ่ดี คำนวณโอกาสชนะ','🔥']};
+// Autopilot bar: any player can hand their turns to the server (bot logic, hard level) and take them back whenever they are free.
+function autoControls(r){const me=r.players.find(p=>p.id===user.id),mine=!!me?.auto,others=r.players.filter(p=>p.auto&&p.id!==user.id);
+ return `<div class="auto-bar ${mine?'on':''}"><button type="button" class="${mine?'auto-stop':'auto-start'}" data-auto="${mine?'off':'on'}">${mine?'⏸ หยุดเล่นอัตโนมัติ':'🤖 เล่นอัตโนมัติ'}</button><span class="auto-note">${mine?'ระบบกำลังเล่นแทนคุณทุกตา กดหยุดเมื่อกลับมา • รอบที่ระบบเล่นให้จะไม่ได้เครดิต':'ไม่ว่างพอดี? ให้ระบบเล่นแทนได้ทันที เพื่อนไม่ต้องรอ'}</span>${others.length?`<span class="auto-list">🤖 อัตโนมัติอยู่: ${others.map(p=>esc(p.name)).join(', ')}</span>`:''}</div>`;}
+function botControls(r){const g=r.state,host=r.host===user.id,idle=!g||g.done,list=r.players.filter(p=>p.role==='bot');
+ if(!host&&!list.length)return autoControls(r);
+ return autoControls(r)+`<div class="bot-bar">${list.map(b=>`<span class="bot-chip lv-${esc(b.level)}">${esc(b.name)} <em>${BOT_LEVEL_INFO[b.level]?.[0]||''}</em>${host&&idle?`<button type="button" class="bot-x" data-bot-remove="${esc(b.id)}" aria-label="เอา ${esc(b.name)} ออก">×</button>`:''}</span>`).join('')}
+ ${host&&idle&&r.players.length<4?'<button type="button" class="bot-add" data-bot-add>🤖 เพิ่มบอท</button>':''}${list.length?'<span class="bot-note">มีบอทในวง • ไม่นับเครดิตและสถิติ</span>':host&&idle?'<span class="bot-note">ไม่มีเพื่อน? เพิ่มบอทมาเล่นด้วยได้ (ไม่นับเครดิต)</span>':''}</div>`;}
+document.addEventListener('click',async e=>{const add=e.target.closest('[data-bot-add]'),rm=e.target.closest('[data-bot-remove]'),auto=e.target.closest('[data-auto]');if(!add&&!rm&&!auto)return;
+ try{if(auto){auto.disabled=true;await api('auto',{on:auto.dataset.auto==='on'});toast(auto.dataset.auto==='on'?'เปิดเล่นอัตโนมัติแล้ว ระบบจะเล่นแทนคุณจนกว่าจะกดหยุด':'หยุดเล่นอัตโนมัติแล้ว กลับมาเล่นเองได้เลย');return refresh(true);}
+  if(rm){await api('bot',{action:'remove',id:rm.dataset.botRemove});return refresh(true);}
+  const level=await unoModal(`<p class="uno-kicker">เพิ่มบอท</p><h2>เลือกระดับความเก่ง</h2><div class="bot-levels">${Object.entries(BOT_LEVEL_INFO).map(([k,[name,desc,icon]])=>`<button type="button" class="bot-level lv-${k}" data-pick="${k}"><span>${icon}</span><strong>${name}</strong><small>${desc}</small></button>`).join('')}</div><p class="small muted">รอบที่มีบอทจะไม่ได้เครดิตและไม่นับสถิติ</p>`,{cls:'bot-modal'});
+  if(!level)return;await api('bot',{action:'add',level});await refresh(true);}catch(err){toast(err.message);}});

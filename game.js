@@ -1,16 +1,22 @@
 import './public/slave-rules.js';
 import {randomInt} from 'node:crypto';
+import {unoStart,unoAct} from './uno-game.js';
+import {slaveStart,slaveAct} from './slave-game.js';
+import {pokerStart,pokerAct} from './poker-game.js';
+import {monopolyStart,monopolyAct,monopolyReact} from './monopoly-game.js';
 export function shuffle(a){for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;}
 export function deck(){return shuffle(['♣','♦','♥','♠'].flatMap((s,si)=>Array.from({length:13},(_,i)=>({id:`${si}-${i}`,s,v:i+1,label:`${['A','2','3','4','5','6','7','8','9','10','J','Q','K'][i]}${s}`,rank:((i+11)%13)*4+si}))));}
 export function score(hand){return hand.reduce((n,c)=>n+Math.min(c.v,10),0)%10;}
-export function start(game,ids){const g={game,ids,hands:Object.fromEntries(ids.map(id=>[id,[]])),turn:0,done:false,winners:[],message:'เริ่มเกมแล้ว'};
- if(game==='uno'){g.deck=shuffle(['red','yellow','green','blue'].flatMap(s=>[0,...Array.from({length:9},(_,i)=>i+1).flatMap(v=>[v,v]),'skip','skip','reverse','reverse','+2','+2'].map((v,i)=>({id:`${s}-${i}`,s,v,label:String(v)}))).concat(Array.from({length:4},(_,i)=>({id:`wild-${i}`,s:'wild',v:'wild',label:'W'}))));for(const id of ids)g.hands[id]=g.deck.splice(0,7);let index=g.deck.findIndex(c=>typeof c.v==='number');g.top=g.deck.splice(index,1)[0];g.color=g.top.s;g.discard=[];g.direction=1;
- }else {g.deck=deck();if(game==='slave'){let i=0;while(g.deck.length)g.hands[ids[i++%ids.length]].push(g.deck.pop());for(const h of Object.values(g.hands))h.sort((a,b)=>a.rank-b.rank);g.passed=[];}else{for(const id of ids)g.hands[id]=g.deck.splice(0,2);g.stood=[];for(const id of ids)if(score(g.hands[id])>=8)g.stood.push(id);advancePok(g);}}
+export function start(game,ids,settings,prev){const g={game,ids,hands:Object.fromEntries(ids.map(id=>[id,[]])),turn:0,done:false,winners:[],message:'เริ่มเกมแล้ว'};
+ if(game==='poker'){pokerStart(g,settings,deck);
+ }else if(game==='monopoly'){monopolyStart(g,settings);
+ }else if(game==='uno'){unoStart(g,settings);
+ }else {g.deck=deck();if(game==='slave'){slaveStart(g,g.deck,settings,prev);}else{for(const id of ids)g.hands[id]=g.deck.splice(0,2);g.stood=[];for(const id of ids)if(score(g.hands[id])>=8)g.stood.push(id);g.pok=[...g.stood];g.deal=randomInt(1e9);advancePok(g);}}
  return g;}
 function advancePok(g){const available=g.ids.filter(id=>!g.stood.includes(id));if(!available.length){g.done=true;const best=Math.max(...g.ids.map(id=>score(g.hands[id])));g.winners=g.ids.filter(id=>score(g.hands[id])===best);g.message=`จบรอบ • แต้มสูงสุด ${best}`;}else g.turn=g.ids.indexOf(available[0]);}
-function take(g,id,count){for(let i=0;i<count;i++){if(!g.deck.length){g.deck=shuffle(g.discard.splice(0));}if(!g.deck.length)break;g.hands[id].push(g.deck.pop());}}
-export function act(g,id,a){if(g.done||g.ids[g.turn]!==id)throw Error('ยังไม่ถึงตาของคุณ');const h=g.hands[id];
+export function act(g,id,a){if(g.game==='poker'&&!g.done){pokerAct(g,id,a,deck);return;}if(g.game==='monopoly'&&a.type==='react'){monopolyReact(g,id,a);return;}if(g.done||g.ids[g.turn]!==id)throw Error('ยังไม่ถึงตาของคุณ');const h=g.hands[id];
  if(g.game==='pok'){if(!['draw','stand'].includes(a.type))throw Error('เลือกจั่วหรืออยู่');if(a.type==='draw'){if(score(h)>=8)throw Error('ป๊อกแล้ว จั่วเพิ่มไม่ได้');h.push(g.deck.pop());}g.stood.push(id);advancePok(g);return;}
- if(g.game==='uno'){const next=(n=1)=>(g.turn+n*g.direction+g.ids.length*4)%g.ids.length;if(a.type==='draw'){take(g,id,1);g.turn=next();return;}const c=h.find(c=>c.id===a.card);if(!c||(c.s!=='wild'&&c.s!==g.color&&c.v!==g.top.v))throw Error('ไพ่ต้องมีสีหรือสัญลักษณ์ตรงกัน');if(c.s==='wild'&&!['red','yellow','green','blue'].includes(a.color))throw Error('เลือกสี');h.splice(h.indexOf(c),1);g.discard.push(g.top);g.top=c;g.color=c.s==='wild'?a.color:c.s;if(c.v==='reverse')g.direction*=-1;let steps=(c.v==='skip'||(c.v==='reverse'&&g.ids.length===2))?2:1;if(c.v==='+2'){take(g,g.ids[next()],2);steps=2;}g.turn=next(steps);
- }else {if(a.type==='pass'){if(!g.top||g.last===id)throw Error('ต้องลงไพ่เพื่อเริ่มกอง');g.passed.push(id);}else{const selected=h.filter(c=>(a.cards||[]).includes(c.id));if(!selected.length||selected.length>4||!selected.every(c=>c.v===selected[0].v))throw Error('ลงไพ่เดี่ยว คู่ ตอง หรือสี่ใบเลขเดียวกัน');const rank=Math.max(...selected.map(c=>c.rank));if(!SlaveRules.canPlay(selected,g.top))throw Error('ลงชุดที่ใหญ่กว่า หรือใช้ตองตบเดี่ยว / สี่ใบตบคู่');g.top={count:selected.length,rank,label:selected.map(c=>c.label).join(' ')};g.hands[id]=h.filter(c=>!selected.includes(c));g.last=id;g.passed=[];}g.turn=(g.turn+1)%g.ids.length;if(g.passed.length===g.ids.length-1){g.top=null;g.turn=g.ids.indexOf(g.last);g.passed=[];}}
- if(!g.hands[id].length){g.done=true;g.winners=[id];g.message='มีผู้ชนะแล้ว!';}}
+ if(g.game==='uno'){unoAct(g,id,a);return;
+ }else if(g.game==='monopoly'){monopolyAct(g,id,a);return;
+ }else {slaveAct(g,id,a);return;}
+}

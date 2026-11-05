@@ -1,0 +1,23 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {start,act} from '../game.js';
+const {bestHand,compare}=globalThis.PokerRules;
+const c=(t)=>{const v={A:1,K:13,Q:12,J:11,T:10}[t[0]]||Number(t[0]),s={s:'♠',h:'♥',d:'♦',c:'♣'}[t[1]];return {id:t,v,s,label:t};};
+const H=str=>str.split(' ').map(c);const rank=str=>bestHand(H(str));
+test('poker hand ranking order',()=>{const order=['As Ks Qs Js Ts 2d 3c','9h 8h 7h 6h 5h Ad Kc','7s 7h 7d 7c Kd 2h 3c','Ks Kh Kd 4c 4d 2h 3c','2h 7h 9h Jh Kh As Ad','5s 6h 7d 8c 9d 2h 2c','Qs Qh Qd 4c 8d 2h 3c','Js Jh 4d 4c 8d 2h 3c','Ts Th 4d 6c 8d 2h 3c','As Jh 4d 6c 8d 2h 3c'];const names=['รอยัลฟลัช','สเตรทฟลัช','โฟร์การ์ด','ฟูลเฮาส์','ฟลัช','สเตรท','ตอง','ทูแพร์','วันแพร์','ไฮการ์ด'];
+ order.forEach((h,i)=>assert.equal(rank(h).name,names[i],h));for(let i=1;i<order.length;i++)assert.ok(compare(rank(order[i-1]).score,rank(order[i]).score)>0);
+ assert.equal(rank('As 2h 3d 4c 5d Kh Kc').name,'สเตรท');assert.ok(compare(rank('6s 2h 3d 4c 5d Kh Qc').score,rank('As 2h 3d 4c 5d Kh Qc').score)>0);
+ assert.ok(compare(rank('As Ah 9d 7c 5d 3h 2c').score,rank('As Ah 9d 7c 4d 3h 2c').score)>0);assert.equal(compare(rank('As Kh 9d 7c 5d 3h 2c').score,rank('Ad Kc 9h 7s 5c 3d 2h').score),0);});
+const table=(ids,settings={})=>start('poker',ids,{startChips:1000,smallBlind:10,blindUp:0,maxHands:0,...settings});
+test('heads-up: dealer posts small blind and acts first, big blind gets the option',()=>{const g=table(['a','b']);assert.equal(g.dealer,0);assert.deepEqual(g.bets,{a:10,b:20});assert.equal(g.ids[g.turn],'a');act(g,'a',{type:'call'});assert.equal(g.street,'preflop');assert.equal(g.ids[g.turn],'b');act(g,'b',{type:'check'});assert.equal(g.street,'flop');assert.equal(g.board.length,3);assert.equal(g.ids[g.turn],'b');});
+test('three players: blinds, min raise and fold win',()=>{const g=table(['a','b','c']);assert.deepEqual(g.bets,{a:0,b:10,c:20});assert.equal(g.ids[g.turn],'a');assert.throws(()=>act(g,'a',{type:'raise',to:30}),/ขั้นต่ำ/);act(g,'a',{type:'raise',to:60});assert.equal(g.minRaise,40);assert.throws(()=>act(g,'b',{type:'raise',to:90}));act(g,'b',{type:'fold'});act(g,'c',{type:'fold'});assert.equal(g.phase,'result');assert.equal(g.chips.a,1030);assert.equal(g.result.showdown,false);act(g,'c',{type:'next'});assert.equal(g.handNo,2);assert.equal(g.dealer,1);});
+test('side pot goes to the right players',()=>{const g=table(['a','b','c']);g.chips={a:90,b:490,c:480};g.bets={a:0,b:10,c:20};g.committed={a:0,b:10,c:20};
+ g.hands={a:H('As Ah'),b:H('Ks Kh'),c:H('2c 7d')};g.deck=H('3d 4h 8c 9s Jd Qc 5s 6d Tc 2s');
+ act(g,'a',{type:'allin'});act(g,'b',{type:'raise',to:300});act(g,'c',{type:'call'});
+ assert.equal(g.phase,'betting');act(g,'b',{type:'check'});act(g,'c',{type:'check'});act(g,'b',{type:'check'});act(g,'c',{type:'check'});act(g,'b',{type:'check'});act(g,'c',{type:'check'});
+ assert.equal(g.phase,'result');assert.equal(g.chips.a,270);assert.equal(g.chips.b,200+420);assert.equal(g.chips.c,200);assert.equal(g.result.pots.length,2);assert.deepEqual(g.result.shown.a.cards.map(x=>x.id),['As','Ah']);assert.equal(g.result.shown.a.best.length,5);assert.equal(g.result.shown.b.name,'วันแพร์');});
+test('game ends at max hands with chip leader winning',()=>{const g=table(['a','b'],{maxHands:10});g.handNo=10;act(g,'a',{type:'fold'});assert.equal(g.done,true);assert.deepEqual(g.winners,['b']);assert.throws(()=>act(g,'a',{type:'next'}));});
+test('blinds double on schedule',()=>{const g=table(['a','b'],{blindUp:5});for(let i=0;i<5;i++){act(g,g.ids[g.turn],{type:'fold'});act(g,'a',{type:'next'});}assert.equal(g.handNo,6);assert.deepEqual(g.blinds,[20,40]);});
+test('random play keeps chips constant and never stalls',()=>{for(let r=0;r<300;r++){const n=2+r%3,ids=['a','b','c','d'].slice(0,n),g=table(ids,{startChips:500,smallBlind:[5,10,25][r%3],blindUp:[0,5,10][r%3],maxHands:[0,10,20][r%3]});let steps=0;
+ while(!g.done&&steps<5000){steps++;if(g.phase==='result'){act(g,ids[0],{type:'next'});continue;}const id=g.ids[g.turn],owe=g.currentBet-g.bets[id],x=Math.random();
+  if(x<.15)act(g,id,{type:'fold'});else if(x<.22)act(g,id,{type:'allin'});else if(x<.4&&g.chips[id]>owe+g.minRaise)act(g,id,{type:'raise',to:Math.min(g.bets[id]+g.chips[id],g.currentBet+g.minRaise+Math.floor(Math.random()*3)*g.blinds[0])});else act(g,id,{type:owe>0?'call':'check'});
+  const tot=Object.values(g.chips).reduce((a,b)=>a+b)+(g.phase==='betting'?Object.values(g.committed).reduce((a,b)=>a+b):0);assert.equal(tot,500*n);}
+ assert.ok(g.done,'game finished');}});

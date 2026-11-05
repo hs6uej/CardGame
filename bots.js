@@ -1,0 +1,90 @@
+// Bot players. Each move only looks at the bot's own hand and public table state, never the deck or other hands.
+import './public/slave-rules.js';
+import './public/poker-rules.js';
+import './public/monopoly-board.js';
+import {unoLegal,COLORS} from './uno-game.js';
+import {deck} from './game.js';
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const chance=p=>Math.random()<p;
+export const BOT_LEVELS={easy:'ง่าย',medium:'กลาง',hard:'ยาก'};
+const BOT_NAMES=['น้องเมฆ','พี่หมี','ลุงต้น','ป้าแดง','น้องฟ้า','พี่ตูน','เจ๊ไก่','ลุงหนวด','น้องส้ม','พี่โอ๊ต'];
+export function botName(taken){return pick(BOT_NAMES.filter(n=>!taken.some(t=>t.includes(n))))||'บอท';}
+export function botMove(g,id,level){return ({uno:unoBot,slave:slaveBot,pok:pokBot,poker:pokerBot,monopoly:monopolyBot})[g.game](g,id,level);}
+// Safe fallback when a chosen move is rejected.
+export function botFallback(g,id){if(g.game==='uno')return g.drawn?{type:'pass'}:{type:'draw'};if(g.game==='slave')return g.top?{type:'pass'}:{cards:[g.hands[id][0].id]};if(g.game==='pok')return {type:'stand'};if(g.game==='monopoly')return {type:{buy:'skip',debt:'bankrupt',auction:'pass',buyout:'skip',trade:'decline'}[g.phase]||'roll'};return g.currentBet>g.bets[id]?{type:'fold'}:{type:'check'};}
+
+// เศรษฐี: buy when cash stays comfortable, build on full colour sets before rolling, raise money by selling houses then loose properties,
+// bid in auctions up to what the land is worth to it, take over land that completes or blocks a set, and judge trades by net value.
+function monopolyBot(g,id,level){const {BOARD,GROUPS,owned,fullSet,countIn,groupSquares,canBuild,canSellHouse,canSell,buyoutPrice}=globalThis.MonopolyBoard;const cash=g.money[id],mine=owned(g,id);
+ const others=g.ids.filter(x=>x!==id&&!g.bankrupt.includes(x));
+ // How much a square is worth to this bot: more when it completes a set or stops someone else completing one.
+ const worth=(i,who=id)=>{const s=BOARD[i],base=s.price;if(!s.group||s.type!=='property')return base*(level==='hard'?1.1:1);const n=countIn(g,who,s.group),size=groupSquares(s.group).length;
+  if(n===size-1)return base*(level==='hard'?2:1.5);if(others.some(o=>o!==who&&countIn(g,o,s.group)===size-1))return base*(level==='hard'?1.6:1.2);return base;};
+ if(g.phase==='buy'){const s=BOARD[g.pos[id]];if(cash<s.price)return {type:'skip'};if(level==='easy')return {type:chance(.7)?'buy':'skip'};
+  const reserve=level==='hard'?(worth(g.pos[id])>s.price?0:120):150;return cash-s.price>=reserve?{type:'buy'}:{type:'skip'};}
+ if(g.phase==='auction'){const au=g.auction,min=au.bid?au.bid+10:10,cap=Math.min(cash-(level==='hard'?100:150),level==='easy'?BOARD[au.sq].price*(.5+Math.random()*.4):worth(au.sq)*(level==='hard'?1:.9));
+  if(min>cap||(level==='easy'&&chance(.3)))return {type:'pass'};const step=level==='hard'&&au.bid?Math.min(cap,au.bid+10+Math.floor(Math.random()*40)):min;return {type:'bid',amount:Math.max(min,Math.min(cap,Math.round(step/10)*10))};}
+ if(g.phase==='buyout'){const o=g.offer;if(cash-o.price<(level==='hard'?100:200))return {type:'skip'};if(level==='easy')return {type:chance(.2)?'takeover':'skip'};
+  return {type:worth(o.sq)>=o.price*(level==='hard'?.8:1)?'takeover':'skip'};}
+ if(g.phase==='trade'){const tr=g.trade,val=(sqs,who)=>sqs.reduce((n,i)=>n+worth(i,who),0);const gain=tr.giveMoney+val(tr.giveSquares,id)-tr.getMoney-val(tr.getSquares,id);
+  const lose=tr.getSquares.some(i=>fullSet(g,id,BOARD[i].group));return {type:gain>=(level==='easy'?-50:level==='medium'?0:40)&&!lose?'accept':'decline'};}
+ if(g.phase==='debt'){const hs=mine.filter(i=>!canSellHouse(g,id,i));if(hs.length)return {type:'sellHouse',square:hs.reduce((a,b)=>(g.houses[b]||0)>(g.houses[a]||0)?b:a)};
+  const ps=mine.filter(i=>!canSell(g,id,i));if(!ps.length)return {type:'bankrupt'};
+  ps.sort((a,b)=>(fullSet(g,id,BOARD[a].group)-fullSet(g,id,BOARD[b].group))||BOARD[a].price-BOARD[b].price);return {type:'sell',square:ps[0]};}
+ if(g.jail[id]!==undefined){if(g.jailCards[id]>0)return {type:'card'};if(level!=='easy'&&cash>=(level==='hard'?250:400)&&g.round<8)return {type:'bail'};return {type:'roll'};}
+ const reserve=level==='easy'?100:level==='medium'?300:200;
+ const can=mine.filter(i=>!canBuild(g,id,i)&&cash-GROUPS[BOARD[i].group].house>=reserve);
+ if(can.length&&(level!=='easy'||chance(.5))){const gain=i=>{const s=BOARD[i],h=g.houses[i]||0;return (s.rent[h+1]-(h?s.rent[h]:s.rent[0]*2))/GROUPS[s.group].house;};
+  return {type:'build',square:level==='hard'?can.reduce((a,b)=>gain(b)>gain(a)?b:a):pick(can)};}
+ return {type:'roll'};}
+
+function unoBot(g,id,level){const h=g.hands[id],set=g.settings,legal=h.filter(c=>unoLegal(g,h,c));
+ const counts=COLORS.map(col=>[col,h.filter(c=>c.s===col).length]).sort((a,b)=>b[1]-a[1]);
+ const color=level==='easy'?pick(COLORS):counts[0][1]?counts[0][0]:pick(COLORS);
+ const nextId=g.ids[(g.turn+g.direction+g.ids.length)%g.ids.length],nextCount=g.hands[nextId].length,others=g.ids.filter(x=>x!==id);
+ const play=c=>({type:'play',card:c.id,color,uno:h.length===2?(level==='easy'?chance(.6):true):false,target:level==='hard'?others.reduce((a,b)=>g.hands[b].length<g.hands[a].length?b:a):pick(others)});
+ if(g.drawn){const c=h[h.length-1];return legal.includes(c)&&(level!=='easy'||chance(.6))?play(c):{type:'pass'};}
+ if(!legal.length)return {type:'draw'};
+ if(level==='easy')return play(pick(legal));
+ const attack=c=>['+2','+4','skip'].includes(c.v)||(c.v==='reverse'&&g.ids.length===2);
+ const value=c=>{let v=0;if(c.s==='wild')v-=level==='hard'&&h.length>3?30:10;if(c.s===color)v+=5;if(typeof c.v==='number')v+=c.v/3;
+  if(level==='hard'){if(attack(c))v+=nextCount<=2?40:-4;if(c.v==='+2'&&g.stack>0)v+=10;}return v;};
+ return play(legal.reduce((a,b)=>value(b)>value(a)?b:a));}
+
+function slaveBot(g,id,level){const h=g.hands[id],bombs=g.settings?.bombs!==false,moves=SlaveRules.moves(h,g.top,bombs);
+ if(!moves.length)return {type:'pass'};
+ const groups=h.reduce((m,c)=>m.set(c.v,(m.get(c.v)||0)+1),new Map()),top=m=>Math.max(...m.map(c=>c.rank)),splits=m=>groups.get(m[0].v)!==m.length;
+ const as=m=>({cards:m.map(c=>c.id)});
+ if(level==='easy'){if(g.top&&chance(.25))return {type:'pass'};return as(pick(moves));}
+ if(!g.top){// Leading: play a whole low group; hard bots keep 2s and lead pairs/triples while their hand is big.
+  const whole=moves.filter(m=>!splits(m));const pool=level==='hard'&&h.length>4?whole.filter(m=>m[0].v!==2):whole;
+  const score=m=>top(m)-(level==='hard'?m.length*6:0);return as((pool.length?pool:whole.length?whole:moves).reduce((a,b)=>score(b)<score(a)?b:a));}
+ const fits=moves.filter(m=>m.length===g.top.count),bomb=moves.filter(m=>m.length!==g.top.count);
+ let pool=fits.length?fits:bomb;
+ if(level==='hard'){const clean=pool.filter(m=>!splits(m));if(clean.length)pool=clean;const best=pool.reduce((a,b)=>top(b)<top(a)?b:a);
+  if(best[0].v===2&&h.length>4&&g.top.rank<40)return {type:'pass'};if(!fits.length&&h.length>6)return {type:'pass'};return as(best);}
+ return as(pool.reduce((a,b)=>top(b)<top(a)?b:a));}
+
+function pokBot(g,id,level){const s=g.hands[id].reduce((n,c)=>n+Math.min(c.v,10),0)%10;
+ if(level==='easy')return {type:chance(.5)?'draw':'stand'};
+ return {type:s<=(level==='hard'?4:3)?'draw':'stand'};}
+
+// Monte Carlo equity from the bot's point of view: unknown cards are everything not in its hand or on the board.
+function equity(g,id,sims){const {bestHand,compare}=globalThis.PokerRules;const mine=g.hands[id],known=new Set([...mine,...g.board].map(c=>c.id));
+ const unknown=deck().filter(c=>!known.has(c.id)),opps=g.ids.filter(x=>x!==id&&g.live.includes(x)&&!g.folded.includes(x)).length;let won=0;
+ for(let i=0;i<sims;i++){const pool=[...unknown];const draw=()=>pool.splice(Math.floor(Math.random()*pool.length),1)[0];
+  const board=[...g.board];while(board.length<5)board.push(draw());const me=bestHand([...mine,...board]).score;let best=true,ties=0;
+  for(let o=0;o<opps;o++){const d=compare(me,bestHand([draw(),draw(),...board]).score);if(d<0){best=false;break;}if(d===0)ties++;}
+  if(best)won+=1/(ties+1);}
+ return won/sims;}
+function pokerBot(g,id,level){const owe=Math.max(0,g.currentBet-g.bets[id]),stack=g.chips[id],max=g.bets[id]+stack,pot=Object.values(g.committed).reduce((a,b)=>a+b,0);
+ const call=owe>0?{type:'call'}:{type:'check'};
+ const raise=to=>{const min=g.currentBet+g.minRaise;if(max<=g.currentBet)return call;to=Math.max(min,Math.round(to));return to>=max?{type:'allin'}:{type:'raise',to};};
+ if(level==='easy'){const x=Math.random();if(owe>0&&owe>stack*.3&&x<.4)return {type:'fold'};if(x<.08)return raise(g.currentBet+g.minRaise);if(owe>0&&x<.15)return {type:'fold'};return call;}
+ const eq=equity(g,id,level==='hard'?500:80)+(level==='medium'?(Math.random()-.5)*.3:0),odds=owe/(pot+owe||1),bb=g.blinds[1];
+ if(level==='hard'){if(stack<=bb*4&&eq>.42)return owe>=stack?call:{type:'allin'};
+  if(eq>.82)return raise(g.currentBet+pot);if(eq>.62)return raise(g.currentBet+pot*.66);
+  if(owe===0&&g.street!=='preflop'&&chance(.08))return raise(g.currentBet+pot*.5);
+  return owe===0||eq>odds+.03?call:{type:'fold'};}
+ if(eq>.78&&chance(.5))return raise(g.currentBet+g.minRaise*2);
+ return owe===0||eq>odds-.04?call:{type:'fold'};}
