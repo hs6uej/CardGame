@@ -6,7 +6,7 @@ function autoControls(r){const me=r.players.find(p=>p.id===user.id),mine=!!me?.a
 function botControls(r){const g=r.state,host=r.host===user.id,idle=!g||g.done,list=r.players.filter(p=>p.role==='bot');
  if(!host&&!list.length)return autoControls(r);
  return autoControls(r)+`<div class="bot-bar">${list.map(b=>`<span class="bot-chip lv-${esc(b.level)}">${esc(b.name)} <em>${BOT_LEVEL_INFO[b.level]?.[0]||''}</em>${host&&idle?`<button type="button" class="bot-x" data-bot-remove="${esc(b.id)}" aria-label="เอา ${esc(b.name)} ออก">×</button>`:''}</span>`).join('')}
- ${host&&idle&&r.players.length<4?'<button type="button" class="bot-add" data-bot-add>🤖 เพิ่มบอท</button>':''}${list.length?'<span class="bot-note">มีบอทในวง • ไม่นับเครดิตและสถิติ</span>':host&&idle?'<span class="bot-note">ไม่มีเพื่อน? เพิ่มบอทมาเล่นด้วยได้ (ไม่นับเครดิต)</span>':''}</div>`;}
+ ${host&&idle&&r.players.length<(r.max||4)?'<button type="button" class="bot-add" data-bot-add>🤖 เพิ่มบอท</button>':''}${list.length?'<span class="bot-note">มีบอทในวง • ไม่นับเครดิตและสถิติ</span>':host&&idle?'<span class="bot-note">ไม่มีเพื่อน? เพิ่มบอทมาเล่นด้วยได้ (ไม่นับเครดิต)</span>':''}</div>`;}
 document.addEventListener('click',async e=>{const add=e.target.closest('[data-bot-add]'),rm=e.target.closest('[data-bot-remove]'),auto=e.target.closest('[data-auto]');if(!add&&!rm&&!auto)return;
  try{if(auto){auto.disabled=true;await api('auto',{on:auto.dataset.auto==='on'});toast(auto.dataset.auto==='on'?'เปิดเล่นอัตโนมัติแล้ว ระบบจะเล่นแทนคุณจนกว่าจะกดหยุด':'หยุดเล่นอัตโนมัติแล้ว กลับมาเล่นเองได้เลย');return refresh(true);}
   if(rm){await api('bot',{action:'remove',id:rm.dataset.botRemove});return refresh(true);}

@@ -8,8 +8,8 @@ import {start,act} from '../game.js';
 import {botMove} from '../bots.js';
 
 test('every game finishes with only bots at every level',()=>{
- for(const game of ['uno','slave','pok','kaeng','maid','poker','monopoly'])for(const level of ['easy','medium','hard']){
-  const ids=['x','y','z'],g=start(game,ids,game==='poker'?{startChips:500,smallBlind:25,blindUp:5,maxHands:10}:game==='monopoly'?{maxRounds:15}:{});let n=0;
+ for(const game of ['uno','slave','pok','kaeng','maid','snakes','checkers','poker','monopoly'])for(const level of ['easy','medium','hard']){
+  const ids=game==='checkers'?['x','y']:['x','y','z'],g=start(game,ids,game==='poker'?{startChips:500,smallBlind:25,blindUp:5,maxHands:10}:game==='monopoly'?{maxRounds:15}:{});let n=0;
   while(!g.done&&n++<6000){if(game==='poker'&&g.phase==='result'){act(g,'x',{type:'next'});continue;}const id=g.ids[g.turn];act(g,id,botMove(g,id,level));}
   assert.ok(g.done,`${game} ${level} finished`);}
 });

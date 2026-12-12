@@ -2,6 +2,7 @@
 import './public/slave-rules.js';
 import './public/poker-rules.js';
 import './public/monopoly-board.js';
+import './public/checkers-rules.js';
 import {unoLegal,COLORS} from './uno-game.js';
 import {deck} from './game.js';
 const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -9,9 +10,9 @@ const chance=p=>Math.random()<p;
 export const BOT_LEVELS={easy:'ง่าย',medium:'กลาง',hard:'ยาก'};
 const BOT_NAMES=['น้องเมฆ','พี่หมี','ลุงต้น','ป้าแดง','น้องฟ้า','พี่ตูน','เจ๊ไก่','ลุงหนวด','น้องส้ม','พี่โอ๊ต'];
 export function botName(taken){return pick(BOT_NAMES.filter(n=>!taken.some(t=>t.includes(n))))||'บอท';}
-export function botMove(g,id,level){return ({uno:unoBot,slave:slaveBot,pok:pokBot,kaeng:kaengBot,maid:maidBot,poker:pokerBot,monopoly:monopolyBot})[g.game](g,id,level);}
+export function botMove(g,id,level){return ({uno:unoBot,slave:slaveBot,pok:pokBot,kaeng:kaengBot,maid:maidBot,snakes:()=>({type:'roll'}),checkers:checkersBot,poker:pokerBot,monopoly:monopolyBot})[g.game](g,id,level);}
 // Safe fallback when a chosen move is rejected.
-export function botFallback(g,id){if(g.game==='uno')return g.drawn?{type:'pass'}:{type:'draw'};if(g.game==='slave')return g.top?{type:'pass'}:{cards:[g.hands[id][0].id]};if(g.game==='pok')return {type:'stand'};if(g.game==='kaeng')return {type:'discard',cards:[g.hands[id][0].id],take:'deck'};if(g.game==='maid')return {type:'pick',index:0};if(g.game==='monopoly')return {type:{buy:'skip',debt:'bankrupt',auction:'pass',buyout:'skip',trade:'decline'}[g.phase]||'roll'};return g.currentBet>g.bets[id]?{type:'fold'}:{type:'check'};}
+export function botFallback(g,id){if(g.game==='uno')return g.drawn?{type:'pass'}:{type:'draw'};if(g.game==='slave')return g.top?{type:'pass'}:{cards:[g.hands[id][0].id]};if(g.game==='pok')return {type:'stand'};if(g.game==='kaeng')return {type:'discard',cards:[g.hands[id][0].id],take:'deck'};if(g.game==='maid')return {type:'pick',index:0};if(g.game==='snakes')return {type:'roll'};if(g.game==='checkers'){const m=globalThis.CheckersRules.moves(g.board,g.ids.indexOf(id),g.chain)[0];return {type:'move',from:m.from,to:m.to};}if(g.game==='monopoly')return {type:{buy:'skip',debt:'bankrupt',auction:'pass',buyout:'skip',trade:'decline'}[g.phase]||'roll'};return g.currentBet>g.bets[id]?{type:'fold'}:{type:'check'};}
 
 // เศรษฐี: buy when cash stays comfortable, build on full colour sets before rolling, raise money by selling houses then loose properties,
 // bid in auctions up to what the land is worth to it, take over land that completes or blocks a set, and judge trades by net value.
@@ -86,6 +87,21 @@ function kaengBot(g,id,level){const h=g.hands[id],pts=c=>Math.min(c.v,10),total=
 // อีแก่กินน้ำ is pure luck: the cards are face down, so every level just picks one.
 function maidBot(g,id){const src=g.ids.map((_,k)=>g.ids[(g.ids.indexOf(id)-k-1+g.ids.length*2)%g.ids.length]).find(x=>x!==id&&!g.out.includes(x));
  return {type:'pick',index:Math.floor(Math.random()*g.hands[src].length)};}
+
+// หมากฮอสไทย: easy picks any legal move; medium and hard search ahead with alpha-beta (2 and 6 single moves deep),
+// scoring material (a ฮอส is worth far more than a man), how far men have advanced, and mobility.
+function checkersBot(g,id,level){const R=globalThis.CheckersRules,me=g.ids.indexOf(id),root={board:g.board,side:me,chain:g.chain},legal=R.moves(g.board,me,g.chain);
+ const as=m=>({type:'move',from:m.from,to:m.to});
+ if(level==='easy'||legal.length===1)return as(pick(legal));
+ const score=b=>{let n=0;for(let i=0;i<64;i++){const x=b[i];if(!x)continue;const r=i>>3,v=x.k?320:100+(x.p?r:7-r)*6+((i&7)===0||(i&7)===7?4:0);n+=x.p===me?v:-v;}return n;};
+ const search=(s,depth,a,b)=>{const ms=R.moves(s.board,s.side,s.chain);if(!ms.length)return s.side===me?-9000-depth:9000+depth;if(depth<=0&&s.chain===null&&ms[0].cap===null)return score(s.board);
+  if(depth<-6)return score(s.board);
+  ms.sort((x,y)=>(y.cap!==null)-(x.cap!==null));let best=s.side===me?-Infinity:Infinity;
+  for(const m of ms){const v=search(R.play(s,m),depth-1,a,b);if(s.side===me){if(v>best)best=v;if(best>a)a=best;}else{if(v<best)best=v;if(best<b)b=best;}if(a>=b)break;}
+  return best;};
+ const depth=level==='hard'?6:2;let best=-Infinity,pool=[];
+ for(const m of legal){const v=search(R.play(root,m),depth-1,-Infinity,Infinity)+(level==='medium'?Math.random()*30:Math.random()*4);if(v>best+.5){best=v;pool=[m];}else if(Math.abs(v-best)<=.5)pool.push(m);}
+ return as(pick(pool));}
 
 // Monte Carlo equity from the bot's point of view: unknown cards are everything not in its hand or on the board.
 function equity(g,id,sims){const {bestHand,compare}=globalThis.PokerRules;const mine=g.hands[id],known=new Set([...mine,...g.board].map(c=>c.id));

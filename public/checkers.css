@@ -1,0 +1,62 @@
+/* หมากฮอสไทย: carbon-fibre table, brushed frame, cyan vs amber pieces that glow when they can move. */
+.ck-table{display:grid;gap:12px;justify-items:center;max-width:640px;margin:22px auto;padding:20px;border-radius:30px;background:radial-gradient(ellipse at 50% 0,#2a2f3d 0,#14171f 60%,#0b0d12 100%);border:1px solid #3a4152;box-shadow:0 30px 60px #0b0d1266,inset 0 0 80px #ffb02e0d}
+.ck-bar{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border-radius:16px;background:#ffffff0d;border:1px solid #ffffff1a;color:#eef1f8;flex-wrap:wrap}
+.ck-bar .avatar{margin:0;width:34px;height:34px}.ck-bar strong{font-size:15px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ck-bar.empty{opacity:.6;font-style:italic}
+.ck-bar.s0{--c:#22e3ff}.ck-bar.s1{--c:#ffb02e}
+.ck-bar.active{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 24px color-mix(in srgb,var(--c) 40%,transparent)}
+.ck-bar.win{border-color:#ffd23f;background:#ffd23f1a}
+.ck-chip{width:22px;height:22px;border-radius:50%;border:2px solid #0b0d12}
+.ck-chip.s0{background:radial-gradient(circle at 35% 30%,#d8fbff,#22e3ff 45%,#0b6f86);box-shadow:0 0 10px #22e3ff}
+.ck-chip.s1{background:radial-gradient(circle at 35% 30%,#fff1cf,#ffb02e 45%,#8a4b00);box-shadow:0 0 10px #ffb02e}
+.ck-stat{margin-left:auto;font-size:13px;color:#aab1c4}.ck-stat b{color:#fff}
+.ck-tag{font-style:normal;font-size:12px;font-weight:900;padding:3px 10px;border-radius:10px;background:var(--c,#fff);color:#0b0d12}.ck-tag.win{background:#ffd23f}
+.ck-frame{position:relative;width:100%;padding:12px;border-radius:20px;background:linear-gradient(145deg,#4a5165,#1c202b 45%,#3a4152);box-shadow:inset 0 0 0 1px #6b748c,inset 0 0 0 5px #0b0d12,0 14px 30px #000a}
+.ck-board{display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;border-radius:8px;overflow:hidden;box-shadow:0 0 0 2px #0b0d12}
+.ck-sq{position:relative;display:block;aspect-ratio:1;min-width:0;min-height:0;padding:0;margin:0;border:0;border-radius:0;box-shadow:none}
+.ck-sq.light{background:linear-gradient(135deg,#c9ced9,#9aa1b3)}
+.ck-sq.dark{background:repeating-linear-gradient(45deg,#1b1f2a 0 4px,#161a23 4px 8px);cursor:default}
+button.ck-sq.dark:hover:not(:disabled){background:repeating-linear-gradient(45deg,#1b1f2a 0 4px,#161a23 4px 8px);filter:none;transform:none;box-shadow:none}
+button.ck-sq.last{box-shadow:inset 0 0 0 3px #ffd23f55}
+button.ck-sq.target{cursor:pointer;box-shadow:inset 0 0 0 3px #7dff6a,inset 0 0 22px #7dff6a66}
+button.ck-sq.target.cap{box-shadow:inset 0 0 0 3px #ff4f7b,inset 0 0 22px #ff4f7b88}
+.ck-dot{position:absolute;left:50%;top:50%;width:26%;height:26%;border-radius:50%;transform:translate(-50%,-50%);background:#7dff6a;box-shadow:0 0 14px #7dff6a;animation:ck-dot 1s ease-in-out infinite}
+.target.cap .ck-dot{background:#ff4f7b;box-shadow:0 0 14px #ff4f7b}
+.ck-pc{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:1}
+.ck-pc i{display:block;width:78%;height:78%;border-radius:50%;border:2px solid #0b0d12;position:relative}
+.ck-pc.s0 i{--c:#22e3ff;background:radial-gradient(circle at 50% 50%,transparent 0 30%,#0b6f8699 31% 36%,transparent 37% 52%,#0b6f8699 53% 58%,transparent 59%),radial-gradient(circle at 35% 28%,#e3fcff 0,#22e3ff 40%,#0a5d72 100%)}
+.ck-pc.s1 i{--c:#ffb02e;background:radial-gradient(circle at 50% 50%,transparent 0 30%,#8a4b0099 31% 36%,transparent 37% 52%,#8a4b0099 53% 58%,transparent 59%),radial-gradient(circle at 35% 28%,#fff4d6 0,#ffb02e 40%,#7a4100 100%)}
+.ck-pc i{box-shadow:0 5px 0 color-mix(in srgb,var(--c) 35%,#000),0 8px 10px #000b}
+.ck-pc.king i{box-shadow:0 5px 0 color-mix(in srgb,var(--c) 35%,#000),0 0 0 3px #ffd23f,0 0 18px #ffd23f,0 8px 10px #000b}
+.ck-pc.king i:after{content:'♛';position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(16px,4.4vw,30px);line-height:1;color:#0b0d12;text-shadow:0 1px 0 #ffffff88}
+.ck-board.mine .ck-pc.movable{cursor:pointer}.ck-board.mine button.ck-sq:has(.movable){cursor:pointer}
+.ck-pc.movable i{animation:ck-ready 1.3s ease-in-out infinite}
+.ck-pc.sel i{transform:translateY(-8%) scale(1.08);animation:none;box-shadow:0 9px 0 color-mix(in srgb,var(--c) 35%,#000),0 0 0 3px #fff,0 0 24px var(--c),0 12px 14px #000b}
+.ck-pc.ck-move{z-index:4;animation:ck-move .38s cubic-bezier(.3,.9,.4,1) backwards}
+.ck-pc.ck-crown i{animation:ck-crown .7s cubic-bezier(.3,1.6,.5,1) .35s backwards}
+.ck-pc.ck-ghost{animation:ck-ghost .55s ease-in .2s forwards}
+.ck-hint{margin:2px 0 0;font-weight:700;color:#aab1c4;text-align:center;min-height:24px}.ck-hint.mine{color:#ffd23f;text-shadow:0 0 12px #ffd23f66}
+.ck-start{min-height:54px;padding:0 40px;font-size:19px;font-weight:900;border-radius:16px;background:linear-gradient(135deg,#ffb02e,#ff7a45);color:#14171f;box-shadow:0 6px 0 #8a4b00,0 0 26px #ffb02e55}
+.ck-start:hover:not(:disabled){background:linear-gradient(135deg,#ffc45e,#ff9466);color:#14171f}
+.ck-result{position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:20px;background:#0b0d12d9;color:#fff;text-align:center;padding:20px;animation:ck-fade .5s ease .5s backwards}
+.ck-result span{font-size:52px}.ck-result h2{margin:0;font-size:30px;color:#ffd23f;text-shadow:0 0 20px #ffd23f88}.ck-result p{margin:0;color:#c9ced9}
+.game-tile.tile-checkers{background:radial-gradient(ellipse at 80% 0,#3a4152,#14171f 70%);border-color:#4a5165;box-shadow:0 6px 0 #0b0d12,0 0 0 1px #ffb02e33;color:#fff}
+.game-tile.tile-checkers:hover{box-shadow:0 12px 0 #0b0d12,0 22px 44px #ffb02e33}
+.game-tile.tile-checkers h2{color:#fff;text-shadow:0 0 16px #ffb02e}.game-tile.tile-checkers p{color:#c9ced9}.game-tile.tile-checkers summary,.game-tile.tile-checkers details{color:#ffc45e}
+.game-tile.tile-checkers .symbol{background:#0b0d12;color:#ffb02e;box-shadow:inset 0 -5px 0 #000,0 0 20px #ffb02e66;transform:rotate(5deg)}
+.game-tile.tile-checkers .tile-tags span{background:#ffffff14;color:#ffc45e}
+.game-tile.tile-checkers>button{background:linear-gradient(135deg,#ffb02e,#ff7a45);color:#14171f;font-weight:800}
+.tile-preview .ck-board{width:170px;pointer-events:none;box-shadow:0 0 0 4px #3a4152,0 0 0 6px #0b0d12,0 10px 24px #000a}
+.tile-preview .ck-pc i,.tile-preview .ck-pc.king i{animation:none;border-width:1px;box-shadow:0 2px 0 color-mix(in srgb,var(--c) 35%,#000)}
+/* Board-game shelf: the big เศรษฐี tile spans the row, the dark tiles sit side by side under it. */
+.games.board-games{grid-template-columns:1fr 1fr}.games.board-games .tile-monopoly{grid-column:1/-1}
+.games.board-games .game-tile.featured:not(.tile-monopoly){column-gap:18px}
+@keyframes ck-dot{0%,100%{opacity:.55;transform:translate(-50%,-50%) scale(.8)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.1)}}
+@keyframes ck-ready{0%,100%{filter:brightness(1)}50%{filter:brightness(1.35) drop-shadow(0 0 6px var(--c))}}
+@keyframes ck-move{from{transform:translate(calc(var(--dx)*100%),calc(var(--dy)*100%))}}
+@keyframes ck-crown{from{transform:scale(1.6) rotate(-25deg);filter:brightness(2)}}
+@keyframes ck-ghost{to{opacity:0;transform:scale(.3) rotate(40deg)}}
+@keyframes ck-fade{from{opacity:0}}
+@media(max-width:900px){.games.board-games{grid-template-columns:1fr}}
+@media(max-width:650px){.ck-table{padding:10px;border-radius:22px}.ck-frame{padding:7px;border-radius:14px}.ck-bar{padding:8px 10px;gap:8px}.ck-bar strong{max-width:110px;font-size:14px}.ck-stat{font-size:12px;width:100%;margin-left:0;order:5}.ck-pc i{border-width:1px}}
+@media(prefers-reduced-motion:reduce){.ck-pc,.ck-pc i,.ck-dot,.ck-result{animation:none!important}}
