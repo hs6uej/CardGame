@@ -9,9 +9,9 @@ const chance=p=>Math.random()<p;
 export const BOT_LEVELS={easy:'ง่าย',medium:'กลาง',hard:'ยาก'};
 const BOT_NAMES=['น้องเมฆ','พี่หมี','ลุงต้น','ป้าแดง','น้องฟ้า','พี่ตูน','เจ๊ไก่','ลุงหนวด','น้องส้ม','พี่โอ๊ต'];
 export function botName(taken){return pick(BOT_NAMES.filter(n=>!taken.some(t=>t.includes(n))))||'บอท';}
-export function botMove(g,id,level){return ({uno:unoBot,slave:slaveBot,pok:pokBot,poker:pokerBot,monopoly:monopolyBot})[g.game](g,id,level);}
+export function botMove(g,id,level){return ({uno:unoBot,slave:slaveBot,pok:pokBot,kaeng:kaengBot,maid:maidBot,poker:pokerBot,monopoly:monopolyBot})[g.game](g,id,level);}
 // Safe fallback when a chosen move is rejected.
-export function botFallback(g,id){if(g.game==='uno')return g.drawn?{type:'pass'}:{type:'draw'};if(g.game==='slave')return g.top?{type:'pass'}:{cards:[g.hands[id][0].id]};if(g.game==='pok')return {type:'stand'};if(g.game==='monopoly')return {type:{buy:'skip',debt:'bankrupt',auction:'pass',buyout:'skip',trade:'decline'}[g.phase]||'roll'};return g.currentBet>g.bets[id]?{type:'fold'}:{type:'check'};}
+export function botFallback(g,id){if(g.game==='uno')return g.drawn?{type:'pass'}:{type:'draw'};if(g.game==='slave')return g.top?{type:'pass'}:{cards:[g.hands[id][0].id]};if(g.game==='pok')return {type:'stand'};if(g.game==='kaeng')return {type:'discard',cards:[g.hands[id][0].id],take:'deck'};if(g.game==='maid')return {type:'pick',index:0};if(g.game==='monopoly')return {type:{buy:'skip',debt:'bankrupt',auction:'pass',buyout:'skip',trade:'decline'}[g.phase]||'roll'};return g.currentBet>g.bets[id]?{type:'fold'}:{type:'check'};}
 
 // เศรษฐี: buy when cash stays comfortable, build on full colour sets before rolling, raise money by selling houses then loose properties,
 // bid in auctions up to what the land is worth to it, take over land that completes or blocks a set, and judge trades by net value.
@@ -68,6 +68,24 @@ function slaveBot(g,id,level){const h=g.hands[id],bombs=g.settings?.bombs!==fals
 function pokBot(g,id,level){const s=g.hands[id].reduce((n,c)=>n+Math.min(c.v,10),0)%10;
  if(level==='easy')return {type:chance(.5)?'draw':'stand'};
  return {type:s<=(level==='hard'?4:3)?'draw':'stand'};}
+
+// ไพ่แคง: flow whenever possible, otherwise dump the heaviest rank group; pick up a low discard instead of drawing blind;
+// knock once the total is low enough for the level (hard bots knock later when opponents hold few cards).
+function kaengBot(g,id,level){const h=g.hands[id],pts=c=>Math.min(c.v,10),total=h.reduce((n,c)=>n+pts(c),0),top=g.top;
+ const fewest=Math.min(...g.ids.filter(x=>x!==id).map(x=>g.hands[x].length));
+ const limit=level==='easy'?9:level==='medium'?6:fewest<=2?3:g.deckCount<=g.ids.length?9:5;
+ if(total<=limit&&(level!=='easy'||chance(.6)))return {type:'knock'};
+ const groups=[...h.reduce((m,c)=>m.set(c.v,[...(m.get(c.v)||[]),c]),new Map()).values()],sum=cs=>cs.reduce((n,c)=>n+pts(c),0);
+ const flow=top&&groups.find(cs=>cs[0].v===top.cards[0].v);
+ if(flow&&(level!=='easy'||chance(.5)))return {type:'flow',cards:flow.map(c=>c.id)};
+ const drop=level==='easy'?[pick(h)]:groups.reduce((a,b)=>sum(b)>sum(a)?b:a);
+ const rest=h.filter(c=>!drop.includes(c)),low=top&&top.cards.reduce((a,b)=>pts(b)<pts(a)?b:a);
+ const want=low&&(level==='easy'?chance(.2):pts(low)<=(level==='hard'?3:2)||(level==='hard'&&pts(low)<=6&&rest.some(c=>c.v===low.v)));
+ return {type:'discard',cards:drop.map(c=>c.id),take:want?'pile':'deck',...(want?{pick:low.id}:{})};}
+
+// อีแก่กินน้ำ is pure luck: the cards are face down, so every level just picks one.
+function maidBot(g,id){const src=g.ids.map((_,k)=>g.ids[(g.ids.indexOf(id)-k-1+g.ids.length*2)%g.ids.length]).find(x=>x!==id&&!g.out.includes(x));
+ return {type:'pick',index:Math.floor(Math.random()*g.hands[src].length)};}
 
 // Monte Carlo equity from the bot's point of view: unknown cards are everything not in its hand or on the board.
 function equity(g,id,sims){const {bestHand,compare}=globalThis.PokerRules;const mine=g.hands[id],known=new Set([...mine,...g.board].map(c=>c.id));

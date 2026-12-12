@@ -1,0 +1,29 @@
+/* ไพ่แคง: teal felt variant of the Pok Deng table, plus the draw/discard piles and the four-way action bar. */
+.pd-table.kg-table{background:radial-gradient(ellipse at 50% 45%,#1c8f86 0,#0e5f63 55%,#073a41 100%);border-color:#10262b;box-shadow:inset 0 0 0 3px #e2b553,inset 0 0 0 9px #10262b,inset 0 0 0 11px #e2b55366,inset 0 0 90px #0009,0 26px 50px #073a4144}
+.kg-table .pd-seat,.md-table .pd-seat{background:#0b1f24cc}.kg-table .pd-seat.me,.md-table .pd-seat.me{background:#0b1f24e6;min-width:220px}
+.kg-table .pd-card,.md-table .pd-card{transform:none}
+.kg-table .pd-back,.kg-table .pd-deck span{background:radial-gradient(circle at 50% 50%,#e2b553 0 14%,transparent 15%),repeating-linear-gradient(45deg,#0e5f63 0 6px,#083e44 6px 12px)}
+.kg-table .pd-title{text-shadow:0 3px 0 #10262b,0 0 30px #ffd56b66}
+.kg-table .pd-result,.md-table .pd-result{background:#0b1f24eb}
+.kg-piles{display:flex;align-items:flex-end;justify-content:center;gap:34px;flex-wrap:wrap}
+.kg-pile{display:flex;flex-direction:column;align-items:center;gap:8px}.kg-pile small{color:#d7f1ea;font-weight:700;font-size:13px}
+.kg-top{display:flex;justify-content:center;min-height:98px}.kg-top .playing-card{width:70px;height:98px;margin:0 -8px;box-shadow:0 6px 14px #0008}
+.kg-top .playing-card:nth-child(odd){transform:rotate(-5deg)}.kg-top .playing-card:nth-child(even){transform:rotate(6deg)}
+.kg-empty{width:70px;height:98px;border:2px dashed #ffffff66;border-radius:8px;display:grid;place-items:center;color:#ffffff99;font-size:12px;font-weight:700}
+.kg-last{font-size:14px;opacity:.9}
+.kg-top.kg-drop .playing-card{animation:kg-drop .45s cubic-bezier(.2,1.3,.4,1) backwards}
+.kg-hint{min-height:24px;margin:14px 0 0}
+.kg-hand{padding-top:22px}.kg-hand .playing-card:disabled{opacity:1}
+.playing-card.kg-in{animation:kg-in .45s cubic-bezier(.2,1.3,.4,1) calc(var(--i,0)*60ms) backwards}
+.playing-card.kg-new{outline:3px solid #e2b553;outline-offset:3px}
+.pd-actions.kg-actions{grid-template-columns:repeat(auto-fit,minmax(190px,1fr));max-width:860px;background:#0b1f24f2}
+.kg-actions button{font-size:17px;min-height:54px}.kg-actions button:disabled{opacity:.45;box-shadow:none}
+.kg-take{background:#2063c5;box-shadow:0 5px 0 #133f82}.kg-take:hover:not(:disabled){background:#2b74dd}
+.kg-knock{background:linear-gradient(135deg,#e8435f,#a8152c);box-shadow:0 5px 0 #6d0b1a}.kg-knock:hover:not(:disabled){background:linear-gradient(135deg,#f25c76,#c01c36)}
+.pd-start.kg-start{background:linear-gradient(135deg,#1c8f86,#0e5f63);box-shadow:0 6px 0 #073a41}.pd-start.kg-start:hover:not(:disabled){background:linear-gradient(135deg,#25a89e,#127479)}
+.game-tile.tile-kaeng .symbol{background:#dff5f1;color:#0e5f63;box-shadow:inset 0 -5px 0 #b9e3dc;transform:rotate(-4deg)}
+.game-tile.tile-kaeng{border-color:#cfe9e4;box-shadow:0 6px 0 #dcefeb}
+@keyframes kg-drop{from{opacity:0;transform:translateY(-60px) rotate(-20deg) scale(1.2)}}
+@keyframes kg-in{from{opacity:0;transform:translateY(40px) scale(.8)}}
+@media(max-width:650px){.kg-piles{gap:18px}.kg-top .playing-card,.kg-empty{width:56px;height:78px}.kg-top{min-height:78px}.kg-actions button{font-size:15px;min-height:48px}.pd-actions.kg-actions{grid-template-columns:1fr 1fr}}
+@media(prefers-reduced-motion:reduce){.kg-top *,.playing-card.kg-in{animation:none!important}}
