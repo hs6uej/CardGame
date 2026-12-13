@@ -77,3 +77,36 @@ test('arena service: rivals, wild fights, energy cost, flee and cleanup',()=>{
  const fled=call({action:'flee'});assert.equal(fled.battle.result,'flee');assert.equal(fled.event.xp,0);assert.equal(fled.pet.losses,r.pet.losses+1);
  assert.equal(call({action:'feed',food:'snack'}).battle,null,'caring for the pet closes a finished fight');
  db.pets.a.energy=10;assert.throws(()=>call({action:'battle',target:'wild'}),/เหนื่อย/);});
+test('live duel: invite, accept, simultaneous hidden picks, round timer, forfeit and rewards for both',t=>{
+ t.mock.timers.enable({apis:['Date'],now:t0});
+ const db={users:['a','b','c'].map(id=>({id,name:id.toUpperCase()}))},notes=[],service=petService(db,()=>{},{notify:(id,text)=>notes.push([id,text])});
+ const call=(body,id='a')=>{let result;service({method:body?'POST':'GET'},new URL('http://localhost/api/pet'),body,{id,role:'user',name:id.toUpperCase()},(status,data)=>result={status,...data});return result;};
+ for(const[id,species]of[['a','ember'],['b','drop'],['c','leaf']]){call({action:'adopt',species,name:id+'pet'},id);for(let i=0;i<3;i++)call({action:'tap'},id);}
+ assert.throws(()=>call({action:'duel-accept'},'b'));assert.throws(()=>call({action:'duel-invite',target:'a'}),/ไม่พบ/);
+ // An invite lapses after a minute.
+ call({action:'duel-invite',target:'b'});assert.equal(notes.at(-1)[0],'b');assert.equal(call(null,'b').invite.incoming,true);assert.equal(call().invite.incoming,false);assert.equal(call().invite.owner,'B');
+ assert.throws(()=>call({action:'duel-invite',target:'a'},'c'),/ติดประลอง/);assert.throws(()=>call({action:'battle',target:'wild'}),/คำชวน/);assert.throws(()=>call({action:'duel-accept'}),/ไม่มีคำชวน/,'the inviter cannot accept');
+ assert.equal(call(null,'c').rivals.find(r=>r.id==='a').busy,true);
+ t.mock.timers.tick(61000);assert.equal(call(null,'b').invite,null);assert.throws(()=>call({action:'duel-accept'},'b'));
+ // Declining tells the inviter.
+ call({action:'duel-invite',target:'b'});call({action:'duel-decline'},'b');assert.equal(notes.at(-1)[0],'a');assert.equal(call().invite,null);
+ // Accepting charges both pets and starts round one.
+ call({action:'duel-invite',target:'b'});const ea=db.pets.a.energy,eb=db.pets.b.energy;const start=call({action:'duel-accept'},'b');
+ assert.equal(db.pets.a.energy,ea-15);assert.equal(db.pets.b.energy,eb-15);assert.equal(start.battle.live,true);assert.equal(start.battle.me.name,'bpet');assert.equal(start.battle.foe.owner,'A');assert.equal(call().battle.me.name,'apet');
+ assert.throws(()=>call({action:'feed',food:'snack'}),/กำลังประลอง/);assert.throws(()=>call({action:'release'},'b'),/สู้สด/);assert.throws(()=>call({action:'move',move:'special'}),/พลัง/);
+ // Picks stay hidden until both are in.
+ const one=call({action:'move',move:'guard'});assert.equal(one.battle.round,0);assert.equal(one.battle.myPick,'guard');assert.equal(one.battle.foePicked,false);assert.throws(()=>call({action:'move',move:'attack'}),/เลือกท่าไปแล้ว/);
+ const seen=call(null,'b').battle;assert.equal(seen.foePicked,true);assert.equal(seen.myPick,null);assert.ok(!JSON.stringify(seen).includes(':"guard"'),'the other pick is not leaked');
+ const two=call({action:'move',move:'attack'},'b').battle;assert.equal(two.round,1);assert.deepEqual(two.log.map(l=>[l.side,l.move]).sort(),[['foe','guard'],['me','attack']]);assert.equal(two.foe.charge,2);
+ assert.deepEqual(call().battle.log.map(l=>[l.side,l.move]).sort(),[['foe','attack'],['me','guard']],'each player sees the log from their own side');
+ // A round whose timer runs out plays 'attack' for whoever has not chosen.
+ call({action:'move',move:'guard'},'b');t.mock.timers.tick(31000);const timed=call().battle;assert.equal(timed.round,2);assert.ok(timed.log.some(l=>l.round===2&&l.side==='me'&&l.move==='attack'));assert.equal(timed.left,30);
+ // Forfeit: the quitter gets a loss and no XP, the other side a win.
+ const xa=db.pets.a.xp,xb=db.pets.b.xp;const quit=call({action:'flee'},'b');assert.equal(quit.battle.result,'flee');assert.equal(quit.event.xp,0);assert.equal(db.pets.b.losses,1);assert.equal(db.pets.b.xp,xb);
+ const won=call().battle;assert.equal(won.result,'win');assert.equal(won.foeFled,true);assert.equal(won.reward.xp,18);assert.equal(db.pets.a.xp,xa+18);assert.equal(db.pets.a.wins,1);
+ assert.equal(call({action:'battle-end'}).battle,null);assert.equal(call(null,'b').battle.done,true,'the other player still sees the result');call({action:'battle-end'},'b');
+ // Played to the end, exactly one side wins.
+ for(const id of['a','b']){db.pets[id].energy=100;db.pets[id].hunger=100;}call({action:'duel-invite',target:'a'},'b');call({action:'duel-accept'});
+ for(let i=0;i<200&&!call().battle.done;i++)for(const id of['a','b']){const b=call(null,id).battle;if(!b.done&&!b.myPick)call({action:'move',move:b.me.charge>=3?'special':'attack'},id);}
+ const ra=call().battle,rb=call(null,'b').battle;assert.deepEqual([ra.result,rb.result].sort(),['lose','win']);assert.equal(db.pets.a.wins+db.pets.b.wins,2);assert.equal(db.pets.a.losses+db.pets.b.losses,2);
+ t.mock.timers.tick(301000);assert.equal(call().battle,null,'finished duels are cleared after five minutes');});

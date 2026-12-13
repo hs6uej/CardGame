@@ -1,5 +1,7 @@
 // สัตว์เลี้ยง: the virtual-pet page. The server owns the simulation; this file draws the pet and sends care actions.
-let petData=null,petSay=null,petPicking=false,petRequest=0,petSig='',petFx='';
+let petData=null,petSay=null,petPicking=false,petRequest=0,petSig='',petFx='',petHurtKey='';
+// Countdown seconds tick on every poll; they are left out of the change signature and patched into the page instead.
+const petSign=a=>JSON.stringify(a,(k,v)=>k==='left'?undefined:v);
 const PET_COLORS={leaf:['#8fd46a','#4f9a3a','#dcf6c8'],ember:['#ff8a4c','#d9502a','#ffdcae'],drop:['#6cc0f5','#2f86c9','#d9f1ff'],puff:['#efeaff','#b3a2e8','#ffffff']};
 const PET_SCALE={baby:.68,kid:.8,teen:.9,adult:1};
 const PET_HANDS={rock:'✊',scissors:'✌️',paper:'✋'};
@@ -61,7 +63,7 @@ function petView(a){
  const say=petSay||petMood(p),busy=p.asleep||p.fainted;
  if(p.egg){app.innerHTML=`<div class="pet-page"><section class="pet-stage"><div class="pet-bubble">${esc(petSay||'เคาะเบา ๆ ให้ไข่ฟัก')}</div><div class="pet-sprite ${petFx}">${petEgg(p.species,p.egg)}</div></section><section class="panel pet-info"><h2>ไข่ของ ${esc(p.name)}</h2><p>${esc(p.speciesName)} • ธาตุ${esc(p.element)} • เคาะอีก ${p.egg} ครั้ง</p><div class="pet-actions"><button data-pet="tap">🥚 เคาะไข่</button><button class="secondary" data-pet="release">เปลี่ยนไข่</button></div></section></div>`;return;}
  const xp=p.xp-p.xpFloor,need=p.xpNext-p.xpFloor;
- app.innerHTML=`<div class="pet-page">
+ app.innerHTML=`<div class="pet-page">${petInvite(a)}
  <section class="pet-stage mood-${p.mood} ${p.asleep?'night':''}"><span class="pet-sun" aria-hidden="true">${p.asleep?'🌙':'☀️'}</span><div class="pet-bubble" role="status">${esc(say)}</div>
   <div class="pet-sprite ${petFx}">${petSvg(p.species,p.stage,p.mood)}${p.asleep?'<span class="pet-zzz" aria-hidden="true">Z<i>z</i><i>z</i></span>':''}</div>
   <div class="pet-poops" aria-label="อึ ${p.poops} กอง">${'<i>💩</i>'.repeat(p.poops)}</div></section>
@@ -75,11 +77,13 @@ function petView(a){
   <div class="pet-train">${Object.entries(PET_STATS).map(([k,[icon,label]])=>`<div class="pet-train-row"><span>${icon} ${label}</span><progress class="pet-bar b-${k}" max="${p.cap}" value="${Math.min(p[k],p.cap)}"></progress><b>${p[k]}</b><button class="secondary" data-pet="train" data-stat="${k}" ${busy||p.sick||p.energy<20?'disabled':''}>ฝึก</button></div>`).join('')}<div class="pet-train-row"><span>❤️ พลังชีวิต</span><span class="pet-hp">${p.maxHp} HP</span></div></div>
   ${petArena(a,busy)}</section>
  ${petTop(a.top)}<p class="pet-release"><button class="secondary" data-pet="release">ปล่อยกลับธรรมชาติ</button></p></div>`;}
+function petInvite(a){const v=a.invite;if(!v)return '';
+ return `<section class="pet-invite ${v.incoming?'incoming':''}" role="status">${petSvg(v.species,v.stage,'happy')}<div><strong>${v.incoming?`${esc(v.owner)} ชวนสู้สด!`:`ส่งคำชวนถึง ${esc(v.owner)} แล้ว`}</strong><small>${esc(v.name)} • Lv ${v.level} • พลัง ${v.power} • ${v.incoming?'ตอบรับภายใน':'รอตอบรับอีก'} <span class="pet-left">${v.left}</span> วิ</small></div>${v.incoming?'<button data-pet="duel-accept">⚔️ รับคำท้า</button><button class="secondary" data-pet="duel-decline">ไม่ตอนนี้</button>':'<button class="secondary" data-pet="duel-decline">ยกเลิก</button>'}</section>`;}
 function petArena(a,busy){
- const p=a.pet,cost=a.battleEnergy||15,off=busy||p.sick||p.energy<cost||p.hunger<15?'disabled':'';
- const row=(svg,name,sub,power,target)=>`<div class="pet-rival">${svg}<div><strong>${name}</strong><small>${sub}</small></div><span>${power}</span><button data-pet="battle" data-target="${target}" ${off}>ท้าสู้</button></div>`;
- return `<div class="pet-arena"><div class="row"><strong>⚔️ สนามประลอง</strong><span class="pet-record">ชนะ ${p.wins} • แพ้ ${p.losses}</span></div><small>เข้าสู้ครั้งละพลังงาน ${cost} • ชนะได้ XP เยอะ แพ้ก็ยังได้นิดหน่อย • สัตว์ของเพื่อนสู้เองอัตโนมัติ เจ้าของไม่ต้องออนไลน์</small>
-  ${(a.rivals||[]).map(r=>row(petSvg(r.species,r.stage,'ok'),esc(r.name),`ของ ${esc(r.owner)} • Lv ${r.level}`,`พลัง ${r.power}`,esc(r.id))).join('')}
+ const p=a.pet,cost=a.battleEnergy||15,off=busy||a.invite||p.sick||p.energy<cost||p.hunger<15?'disabled':'';
+ const row=(svg,name,sub,power,target,live)=>`<div class="pet-rival">${svg}<div><strong>${name}</strong><small>${sub}</small></div><span>${power}</span><span class="pet-rival-btns">${live!==undefined?`<button data-pet="duel-invite" data-target="${target}" ${off||(live?'':'disabled')}>${live?'🔴 สู้สด':'ไม่ว่าง'}</button>`:''}<button class="secondary" data-pet="battle" data-target="${target}" ${off}>${live!==undefined?'สู้กับบอท':'ท้าสู้'}</button></span></div>`;
+ return `<div class="pet-arena"><div class="row"><strong>⚔️ สนามประลอง</strong><span class="pet-record">ชนะ ${p.wins} • แพ้ ${p.losses}</span></div><small>เข้าสู้ครั้งละพลังงาน ${cost} • ชนะได้ XP เยอะ แพ้ก็ยังได้นิดหน่อย • <b>สู้สด</b> ชวนเพื่อนที่ออนไลน์มาเลือกท่าพร้อมกัน • <b>สู้กับบอท</b> ระบบเล่นแทนเจ้าของ ไม่ต้องออนไลน์</small>
+  ${(a.rivals||[]).map(r=>row(petSvg(r.species,r.stage,'ok'),esc(r.name),`ของ ${esc(r.owner)} • Lv ${r.level}`,`พลัง ${r.power}`,esc(r.id),!r.busy)).join('')}
   ${row('<span class="pet-wild" aria-hidden="true">🌿</span>','สัตว์ป่า',(a.rivals||[]).length?'สุ่มสายพันธุ์ เลเวลใกล้เคียงคุณ':'ยังไม่มีสัตว์ของเพื่อน ซ้อมกับตัวป่าไปก่อน','พลัง ?','wild')}</div>`;}
 const PET_BEATS={ember:'leaf',leaf:'puff',puff:'drop',drop:'ember'};
 const PET_MOVES={attack:'โจมตี',special:'ปล่อยท่าไม้ตาย',guard:'ตั้งรับสะสมพลัง'};
@@ -88,21 +92,22 @@ function petLogLine(l,b){
  if(l.miss)return `💨 ${who}${PET_MOVES[l.move]} แต่พลาด!`;
  return `${l.move==='special'?'💥':'⚔️'} ${who}${PET_MOVES[l.move]} <b>-${l.dmg}</b>${l.elem>1?' ได้ผลดีมาก!':l.elem<1?' ไม่ค่อยได้ผล…':''}${l.blocked?' (โดนกันไว้ครึ่งหนึ่ง)':''}`;}
 function petBattleView(a){
- const b=a.battle,p=a.pet,last=b.log.filter(l=>l.round===b.round),hurt=side=>last.some(l=>l.side!==side&&l.dmg)?'fx-hurt':'';
+ const b=a.battle,p=a.pet,last=b.log.filter(l=>l.round===b.round),key=`${b.round}:${b.log.length}`,fresh=key!==petHurtKey,hurt=side=>fresh&&last.some(l=>l.side!==side&&l.dmg)?'fx-hurt':'';petHurtKey=key;
+ const live=b.live&&!b.done,waiting=live&&b.myPick,lock=waiting?'disabled':'';
  const edge=PET_BEATS[b.me.species]===b.foe.species?'<span class="duel-edge good">ธาตุได้เปรียบ</span>':PET_BEATS[b.foe.species]===b.me.species?'<span class="duel-edge bad">ธาตุเสียเปรียบ</span>':'';
- const side=(f,k)=>`<div class="duel-side duel-${k}"><div class="duel-card"><strong>${esc(f.name)} <small>Lv ${f.level}</small></strong><small>${k==='me'?'สัตว์เลี้ยงของคุณ':f.owner?`ของ ${esc(f.owner)}`:'สัตว์ป่า'}</small><progress class="pet-bar b-hp ${f.hp<f.maxHp*.3?'low':''}" max="${f.maxHp}" value="${f.hp}"></progress><div class="duel-meta"><span>${f.hp}/${f.maxHp} HP</span><span class="duel-charge" aria-label="พลัง ${f.charge} จาก 3">${'<i class="on"></i>'.repeat(f.charge)}${'<i></i>'.repeat(3-f.charge)}</span></div></div><div class="pet-sprite ${hurt(k)}">${petSvg(f.species,f.stage,f.hp<=0?'faint':b.done&&b.result!=='flee'?'happy':f.hp<f.maxHp*.3?'sad':'ok')}</div></div>`;
- const r=b.reward||{},result=b.result==='win'?`🏆 ชนะแล้ว! ${esc(b.me.name)}ได้ ${r.xp} XP`:b.result==='lose'?`😵 แพ้… แต่ยังได้ ${r.xp} XP จากประสบการณ์`:'🏳️ ถอยออกมาก่อน นับเป็นแพ้ 1 ครั้ง';
- app.innerHTML=`<div class="pet-page"><section class="pet-duel ${b.done?'done':''}"><span class="duel-round">${b.round?`ยกที่ ${b.round}`:'เริ่มประลอง!'}</span>${side(b.me,'me')}<b class="duel-vs" aria-hidden="true">VS</b>${side(b.foe,'foe')}</section>
- <section class="panel pet-battle"><div class="row"><h2>${b.done?'ผลการประลอง':'เลือกท่า'}</h2>${edge}</div>
+ const side=(f,k)=>`<div class="duel-side duel-${k}"><div class="duel-card"><strong>${esc(f.name)} <small>Lv ${f.level}</small></strong><small>${k==='me'?'สัตว์เลี้ยงของคุณ':f.owner?`ของ ${esc(f.owner)}`:'สัตว์ป่า'}${live?` • ${(k==='me'?b.myPick:b.foePicked)?'✅ เลือกแล้ว':'🤔 กำลังคิด'}`:''}</small><progress class="pet-bar b-hp ${f.hp<f.maxHp*.3?'low':''}" max="${f.maxHp}" value="${f.hp}"></progress><div class="duel-meta"><span>${f.hp}/${f.maxHp} HP</span><span class="duel-charge" aria-label="พลัง ${f.charge} จาก 3">${'<i class="on"></i>'.repeat(f.charge)}${'<i></i>'.repeat(3-f.charge)}</span></div></div><div class="pet-sprite ${hurt(k)}">${petSvg(f.species,f.stage,f.hp<=0?'faint':b.done&&b.result!=='flee'?'happy':f.hp<f.maxHp*.3?'sad':'ok')}</div></div>`;
+ const r=b.reward||{},result=b.result==='win'?`🏆 ${b.foeFled?'อีกฝ่ายยอมแพ้ — ':''}ชนะแล้ว! ${esc(b.me.name)}ได้ ${r.xp} XP`:b.result==='lose'?`😵 แพ้… แต่ยังได้ ${r.xp} XP จากประสบการณ์`:'🏳️ ถอยออกมาก่อน นับเป็นแพ้ 1 ครั้ง';
+ app.innerHTML=`<div class="pet-page"><section class="pet-duel ${b.done?'done':''}"><span class="duel-round">${b.live?'🔴 สู้สด • ':''}${b.round?`ยกที่ ${b.round}`:'เริ่มประลอง!'}${live?` • เหลือ <span class="pet-left">${b.left}</span> วิ`:''}</span>${side(b.me,'me')}<b class="duel-vs" aria-hidden="true">VS</b>${side(b.foe,'foe')}</section>
+ <section class="panel pet-battle"><div class="row"><h2>${b.done?'ผลการประลอง':waiting?`เลือก “${PET_MOVES[b.myPick]}” แล้ว • รออีกฝ่าย…`:'เลือกท่า'}</h2>${edge}</div>
  ${b.done?`<p class="duel-result">${result}</p><div class="pet-actions"><button data-pet="battle-end">กลับไปหา ${esc(p.name)}</button></div>`
- :`<div class="pet-actions"><button data-pet="move" data-move="attack">⚔️ โจมตี</button><button data-pet="move" data-move="special" ${b.me.charge<3?'disabled':''}>💥 ท่าไม้ตาย${b.me.charge<3?` (${b.me.charge}/3)`:''}</button><button data-pet="move" data-move="guard">🛡️ ตั้งรับ</button><button class="secondary" data-pet="flee">🏳️ ถอย</button></div><p class="small">ตัวที่เร็วกว่าได้ออกก่อน • ตั้งรับลดดาเมจครึ่งหนึ่งและได้พลัง +2 • พลังครบ 3 ใช้ท่าไม้ตาย (แรง ×1.6 และคิดธาตุ: ไฟ › พืช › ลม › น้ำ › ไฟ)</p>`}
+ :`<div class="pet-actions"><button data-pet="move" data-move="attack" ${lock}>⚔️ โจมตี</button><button data-pet="move" data-move="special" ${b.me.charge<3?'disabled':lock}>💥 ท่าไม้ตาย${b.me.charge<3?` (${b.me.charge}/3)`:''}</button><button data-pet="move" data-move="guard" ${lock}>🛡️ ตั้งรับ</button><button class="secondary" data-pet="flee">🏳️ ${b.live?'ยอมแพ้':'ถอย'}</button></div><p class="small">${b.live?'สองฝ่ายเลือกท่าพร้อมกัน ไม่เห็นท่าของกัน • หมดเวลาแล้วยังไม่เลือก ระบบจะโจมตีให้ • ':''}ตัวที่เร็วกว่าได้ออกก่อน • ตั้งรับลดดาเมจครึ่งหนึ่งและได้พลัง +2 • พลังครบ 3 ใช้ท่าไม้ตาย (แรง ×1.6 และคิดธาตุ: ไฟ › พืช › ลม › น้ำ › ไฟ)</p>`}
  <div class="duel-log" role="log">${[...b.log].reverse().slice(0,8).map(l=>`<p class="${l.round===b.round?'now':''}"><i>ยก ${l.round}</i> ${petLogLine(l,b)}</p>`).join('')||'<p>ยังไม่มีใครขยับ… เลือกท่าได้เลย</p>'}</div></section></div>`;}
 async function showPet(quiet=false){
  const request=++petRequest;
- try{const a=await api('pet');if(page!=='pet'||request!==petRequest)return;const sig=JSON.stringify(a);if(quiet&&sig===petSig)return;petSig=sig;petData=a;if(quiet)petFx='';petView(a);}
+ try{const a=await api('pet');if(page!=='pet'||request!==petRequest)return;const sig=petSign(a);if(quiet&&sig===petSig){petData=a;const left=a.battle?.left??a.invite?.left;document.querySelectorAll('.pet-left').forEach(el=>el.textContent=left??'');return;}petSig=sig;petData=a;if(quiet)petFx='';petView(a);}
  catch(e){if(page!=='pet')return;if(user?.role==='guest')app.innerHTML=`<div class="pet-adopt"><h1>สัตว์เลี้ยง</h1><section class="panel"><div class="pet-banner-art">${Object.keys(PET_COLORS).map(s=>petSvg(s,'kid','happy')).join('')}</div><p>สัตว์เลี้ยงต้องมีบ้านถาวร — สมัครสมาชิก (ฟรี) แล้วรับไข่ใบแรกได้เลย</p><button data-do="logout">เข้าสู่ระบบ / สมัครสมาชิก</button></section></div>`;else if(!quiet)toast(e.message);}}
 async function petDo(body){
- const a=await api('pet',body);petRequest++;petData=a;petSig='';const ev=a.event||{};
+ const a=await api('pet',body);petRequest++;petData=a;petSig=petSign(a);const ev=a.event||{};
  petSay=a.pet?petEventText(ev,a.pet):null;petFx=ev.kind==='tap'?'fx-shake':ev.kind==='hatch'||ev.evolved?'fx-pop':['feed','play','train','clean'].includes(ev.kind)?'fx-hop':'';
  if(ev.evolved)toast(`✨ ${a.pet.name}โตเป็น${a.pet.stageName}แล้ว!`);else if(ev.levelUp)toast(`⬆️ ${a.pet.name}ขึ้นเลเวล ${ev.levelUp}`);
  if(page==='pet')petView(a);const said=petSay;if(said)setTimeout(()=>{if(petSay===said){petSay=null;petFx='';if(page==='pet'&&petData)petView(petData);}},4500);}
@@ -110,7 +115,9 @@ document.addEventListener('submit',async e=>{const f=e.target;if(f.getAttribute(
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!b.dataset.pet)return;e.stopImmediatePropagation();const act=b.dataset.pet;
  try{if(act==='pick'||act==='cancel-play'){petPicking=act==='pick';petView(petData);return;}
   if(act==='release'&&!confirm(petData?.pet?.egg?'คืนไข่ใบนี้แล้วเลือกใหม่?':`ปล่อย ${petData?.pet?.name} กลับธรรมชาติ? เลเวลและค่าพลังทั้งหมดจะหายไป`))return;
-  if(act==='flee'&&!confirm('ถอยจากการประลอง? จะนับเป็นแพ้ 1 ครั้ง'))return;
+  if(act==='flee'&&!confirm(petData?.battle?.live?'ยอมแพ้การสู้สด? จะนับเป็นแพ้ 1 ครั้งและไม่ได้ XP':'ถอยจากการประลอง? จะนับเป็นแพ้ 1 ครั้ง'))return;
   b.disabled=true;petPicking=false;await petDo({action:act,food:b.dataset.food,pick:b.dataset.pick,stat:b.dataset.stat,target:b.dataset.target,move:b.dataset.move});}
  catch(error){toast(error.message);b.disabled=false;}},true);
-setInterval(()=>{if(typeof page!=='undefined'&&page==='pet'&&user&&!document.hidden&&petData?.pet&&!petSay)showPet(true);},20000);
+// Live duels and open invites poll fast; otherwise a slow poll keeps the pet's needs (and incoming invites) fresh.
+let petPollAt=0;
+setInterval(()=>{if(typeof page==='undefined'||page!=='pet'||!user||document.hidden||!petData?.pet)return;const fast=(petData.battle?.live&&!petData.battle.done)||petData.invite,now=Date.now();if(!fast&&(petSay||now-petPollAt<6000))return;petPollAt=now;showPet(true);},1200);
