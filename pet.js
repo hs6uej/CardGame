@@ -1,6 +1,7 @@
 // สัตว์เลี้ยง: a virtual pet each member raises in real time. Needs drain by the minute (also while offline),
 // care earns XP, XP grows the pet through four stages, and training builds the stats the battle arena will use.
 import {randomInt} from 'node:crypto';
+import {luck} from './luck.js';
 export const SPECIES={
  leaf:{name:'ใบตอง',element:'พืช',desc:'ต้นกล้าขี้อ้อน ถึกทน ป้องกันเก่ง',base:{str:4,def:6,spd:3}},
  ember:{name:'ถ่านแดง',element:'ไฟ',desc:'ลูกไฟใจร้อน โจมตีหนัก',base:{str:6,def:3,spd:4}},
@@ -34,7 +35,7 @@ export function tick(p,now=Date.now()){
  return p;}
 const gain=(p,xp)=>{const before=levelOf(p.xp);p.xp+=xp;const after=levelOf(p.xp);return after>before?{levelUp:after,...(stageOf(after)!==stageOf(before)?{evolved:stageOf(after).id}:{})}:{};};
 // Applies one care action and returns an event describing what happened (for the client to animate/announce).
-export function petAct(p,a,now=Date.now(),rand=randomInt){
+export function petAct(p,a,now=Date.now(),rand=randomInt,fortune=0){
  tick(p,now);const type=a?.type;
  if(p.egg){if(type!=='tap')throw Error('เคาะไข่ให้ฟักก่อน');if(--p.egg>0)return {kind:'tap',left:p.egg};p.egg=0;p.born=p.at=now;return {kind:'hatch'};}
  if(p.fainted){if(type!=='revive')throw Error(`${p.name}สลบอยู่ พาไปหาหมอก่อน`);Object.assign(p,{fainted:false,sick:false,sickT:0,poops:0,poopT:0,health:50,hunger:50,happy:30,energy:50,clean:100});return {kind:'revive'};}
@@ -48,7 +49,8 @@ export function petAct(p,a,now=Date.now(),rand=randomInt){
   if(p.hunger>=90)throw Error(`${p.name}อิ่มแล้ว`);const hungry=p.hunger<70;p.hunger=clamp(p.hunger+30);p.clean=clamp(p.clean-3);return {kind:'feed',food:'meal',...gain(p,hungry?4:1)};}
  if(p.sick)throw Error(`${p.name}ป่วยอยู่ ให้ยาก่อน`);
  if(type==='play'){if(!RPS.includes(a.pick))throw Error('เลือก ค้อน กรรไกร หรือกระดาษ');if(p.energy<8)throw Error(`${p.name}เหนื่อยเกินไป ให้นอนพักก่อน`);
-  const pet=RPS[rand(3)],d=(RPS.indexOf(a.pick)-RPS.indexOf(pet)+3)%3,result=d===0?'draw':d===1?'win':'lose';
+  // ค่าดวง: a lucky owner's pet throws the losing hand, an unlucky one's the winning hand.
+  const fixed=fortune&&Math.random()*100<Math.abs(fortune),pet=fixed?RPS[(RPS.indexOf(a.pick)+(fortune>0?2:1))%3]:RPS[rand(3)],d=(RPS.indexOf(a.pick)-RPS.indexOf(pet)+3)%3,result=d===0?'draw':d===1?'win':'lose';
   p.energy=clamp(p.energy-8);p.hunger=clamp(p.hunger-4);p.happy=clamp(p.happy+(result==='win'?18:result==='draw'?12:9));return {kind:'play',you:a.pick,pet,result,...gain(p,result==='win'?8:5)};}
  if(type==='train'){if(!['str','def','spd'].includes(a.stat))throw Error('เลือกท่าฝึกก่อน');if(p.energy<20)throw Error(`${p.name}เหนื่อยเกินไป ให้นอนพักก่อน`);if(p.hunger<20)throw Error(`${p.name}หิวเกินกว่าจะฝึก`);
   const cap=statCap(levelOf(p.xp)),up=p[a.stat]<cap;p.energy=clamp(p.energy-20);p.hunger=clamp(p.hunger-10);p.happy=clamp(p.happy-4);if(up)p[a.stat]++;return {kind:'train',stat:a.stat,up,...gain(p,12)};}
@@ -65,11 +67,15 @@ export const BEATS={ember:'leaf',leaf:'puff',puff:'drop',drop:'ember'};
 const MOVES=['attack','guard','special'];
 export function fighter(p,extra={}){const level=levelOf(p.xp),hp=maxHp(level,p.def);return {name:p.name,species:p.species,stage:stageOf(level).id,level,str:p.str,def:p.def,spd:p.spd,hp,maxHp:hp,charge:0,guard:false,...extra};}
 export function wildPet(level,rand=Math.random){const ids=Object.keys(SPECIES),species=ids[Math.floor(rand()*ids.length)],l=Math.max(1,level+Math.floor(rand()*3)-1),b=SPECIES[species].base,grow=Math.floor((l-1)*1.2);return {name:SPECIES[species].name+'ป่า',species,xp:xpForLevel(l),str:b.str+grow,def:b.def+grow,spd:b.spd+grow};}
-export const newBattle=(mine,theirs,foeExtra={})=>({me:fighter(mine),foe:fighter(theirs,foeExtra),round:0,log:[],done:false,result:null});
+// ค่าดวง of each fighter, kept off the fighter objects because those are sent to the players.
+const fortunes=new WeakMap(),fortuneOf=f=>fortunes.get(f)||0;
+export function newBattle(mine,theirs,foeExtra={},lucks={}){const b={me:fighter(mine),foe:fighter(theirs,foeExtra),round:0,log:[],done:false,result:null};fortunes.set(b.me,lucks.me||0);fortunes.set(b.foe,lucks.foe||0);return b;}
 function strike(a,d,special,rand){
- if(rand()<Math.max(0,Math.min(.25,(d.spd-a.spd)*.02)))return {miss:true};
+ // net luck (-200..200) of attacker over defender: bends the dodge chance and where in its ±15% range the damage lands.
+ const net=fortuneOf(a)-fortuneOf(d),dodge=Math.max(0,Math.min(.25,(d.spd-a.spd)*.02));
+ if(rand()<(net?Math.max(0,Math.min(.6,dodge-net*.002)):dodge))return {miss:true};
  const elem=!special?1:BEATS[a.species]===d.species?1.3:BEATS[d.species]===a.species?.8:1;
- const dmg=Math.max(1,Math.round(((8+a.str*1.6+a.level)*(special?1.6:1)*elem*(.85+rand()*.3)-d.def*.6)*(d.guard?.5:1)));
+ const dmg=Math.max(1,Math.round(((8+a.str*1.6+a.level)*(special?1.6:1)*elem*(.85+(net?rand()**(2**(-net/50)):rand())*.3)-d.def*.6)*(d.guard?.5:1)));
  d.hp=Math.max(0,d.hp-dmg);return {dmg,...(elem!==1?{elem}:{}),...(d.guard?{blocked:true}:{})};}
 export const foeMove=(b,rand=Math.random)=>b.foe.charge>=3?'special':b.foe.hp<b.foe.maxHp*.3&&rand()<.35?'guard':rand()<.78?'attack':'guard';
 const checkMove=(f,move)=>{if(!MOVES.includes(move))throw Error('เลือกท่าก่อน');if(move==='special'&&f.charge<3)throw Error('พลังยังไม่เต็ม ใช้ท่าไม้ตายไม่ได้');};
@@ -138,7 +144,7 @@ export function petService(db,save,{notify=()=>{}}={}){
   else if(act==='release'){if(d?.status==='active')throw Error('กำลังสู้สดอยู่ สู้ให้จบก่อน');if(d?.status==='invited')dropDuel(d);duels.delete(user.id);delete db.pets[user.id];battles.delete(user.id);event={kind:'release'};}
   else if(act==='battle'){if(fighting)throw Error('กำลังประลองอยู่');if(d?.status==='invited')throw Error('มีคำชวนสู้สดค้างอยู่ ตอบหรือยกเลิกก่อน');fit(p,now);
    let foe,extra;if(body.target==='wild'){foe=wildPet(levelOf(p.xp));extra={owner:null};}else{foe=rivalPet(user.id,body.target);extra={owner:ownerName(body.target)};}
-   duels.delete(user.id);p.energy=clamp(p.energy-BATTLE_ENERGY);battles.set(user.id,newBattle(p,foe,extra));event={kind:'battle'};}
+   duels.delete(user.id);p.energy=clamp(p.energy-BATTLE_ENERGY);battles.set(user.id,newBattle(p,foe,extra,{me:luck('petbattle',user.id),foe:extra.owner===null?0:luck('petbattle',body.target)}));event={kind:'battle'};}
   else if(act==='duel-invite'){if(fighting)throw Error('กำลังประลองอยู่');if(d?.status==='invited')throw Error('มีคำชวนสู้สดค้างอยู่ ตอบหรือยกเลิกก่อน');fit(p,now);rivalPet(user.id,body.target);
    const busy=duels.get(body.target),solo=battles.get(body.target);if((busy&&busy.status!=='done')||(solo&&!solo.done))throw Error('อีกฝ่ายกำลังติดประลองอยู่ ลองใหม่อีกครั้ง');
    const nd={a:user.id,b:body.target,status:'invited',until:now+INVITE_MS,picks:{},rewards:{}};duels.set(nd.a,nd);duels.set(nd.b,nd);battles.delete(user.id);
@@ -146,7 +152,7 @@ export function petService(db,save,{notify=()=>{}}={}){
   else if(act==='duel-accept'){if(d?.status!=='invited'||d.b!==user.id)throw Error('ไม่มีคำชวนให้ตอบรับ');fit(p,now);const theirs=db.pets[d.a];
    try{if(!theirs)throw Error();fit(theirs,now);}catch{dropDuel(d);throw Error('อีกฝ่ายไม่พร้อมสู้แล้ว คำชวนถูกยกเลิก');}
    for(const x of[p,theirs])x.energy=clamp(x.energy-BATTLE_ENERGY);battles.delete(d.a);battles.delete(d.b);
-   d.fight=newBattle(theirs,p);d.fight.me.owner=ownerName(d.a);d.fight.foe.owner=ownerName(d.b);d.status='active';d.until=now+ROUND_MS;
+   d.fight=newBattle(theirs,p,{},{me:luck('petbattle',d.a),foe:luck('petbattle',d.b)});d.fight.me.owner=ownerName(d.a);d.fight.foe.owner=ownerName(d.b);d.status='active';d.until=now+ROUND_MS;
    notify(d.a,`⚔️ ${user.name} รับคำท้าแล้ว! เปิดเมนู “สัตว์เลี้ยง” เพื่อเริ่มสู้`);event={kind:'duel-accept'};}
   else if(act==='duel-decline'){if(d?.status!=='invited')throw Error('ไม่มีคำชวนค้างอยู่');dropDuel(d);if(d.b===user.id)notify(d.a,`${user.name} ยังไม่พร้อมสู้ตอนนี้`);event={kind:'duel-decline'};}
   else if(d?.status==='active'&&(act==='move'||act==='flee')){
@@ -157,5 +163,5 @@ export function petService(db,save,{notify=()=>{}}={}){
    if(act==='flee'){b.done=true;b.result='flee';}else battleMove(b,body.move);
    event={kind:act,...(b.done?battleReward(p,b):{})};}
   else if(act==='battle-end'){if(fighting)throw Error('การประลองยังไม่จบ');if(d?.status==='done')duels.delete(user.id);battles.delete(user.id);event={kind:'battle-end'};}
-  else{if(fighting)throw Error('กำลังประลองอยู่ สู้ให้จบก่อน');if(d?.status==='done')duels.delete(user.id);battles.delete(user.id);event=petAct(p,{...body,type:act},now);}
+  else{if(fighting)throw Error('กำลังประลองอยู่ สู้ให้จบก่อน');if(d?.status==='done')duels.delete(user.id);battles.delete(user.id);event=petAct(p,{...body,type:act},now,randomInt,luck('pet',user.id));}
   save();send(200,{...state(user,now),event});return true;};}

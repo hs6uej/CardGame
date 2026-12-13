@@ -1,6 +1,7 @@
 // อีแก่กินน้ำ (Old Maid): 51 cards (one queen removed). Pairs are dropped automatically; each turn draws one hidden card
 // from the previous player still in the game. Whoever is left holding the odd queen is the อีแก่.
 import {randomInt} from 'node:crypto';
+import {luck,luckyIndex} from './luck.js';
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;}
 // Drops every pair of equal ranks from a hand and returns the dropped cards.
 function strip(g,id){const h=g.hands[id],by=new Map(),gone=[];for(const c of h)by.set(c.v,[...(by.get(c.v)||[]),c]);
@@ -20,6 +21,8 @@ export function maidStart(g,deck){const d=deck();d.splice(d.findIndex(c=>c.v===1
 export function maidAct(g,id,a){if(a.type!=='pick')throw Error('เลือกไพ่ที่จะจั่วจากเพื่อน');
  const src=maidSource(g,id),from=g.hands[src];
  if(!Number.isInteger(a.index)||a.index<0||a.index>=from.length)throw Error('เลือกไพ่ใบที่มีอยู่');
- g.hands[id].push(from.splice(a.index,1)[0]);shuffle(from);
+ // ค่าดวง: the cards are face down, so luck may quietly hand over a different one — a pair-maker, or the lone queen.
+ const mine=g.hands[id],take=luckyIndex(luck('maid',id),from.length,i=>mine.some(c=>c.v===from[i].v)?2:from[i].v===12?-3:0,a.index);
+ mine.push(from.splice(take,1)[0]);shuffle(from);
  const pair=strip(g,id);g.seq++;g.last={by:id,from:src,pair:pair.length?pair:null};
  checkOut(g,[id,src]);if(!g.done)advance(g,g.ids.indexOf(id));}

@@ -49,7 +49,7 @@ async function admin(){
  ${a.users.map(u=>`<tr><td>${esc(u.name)}<br><small>@${esc(u.username)} (${u.role})</small></td><td>${u.credits.toLocaleString()}</td><td>${u.disabled?'ระงับ':'ปกติ'}</td><td><div class="member-actions">${memberTools(u)}<button data-credit="${u.id}">ปรับเครดิต</button>${u.role!=='admin'?`<button class="secondary" data-password="${u.id}" data-username="${esc(u.username)}">เปลี่ยนรหัสผ่าน</button><button class="secondary" data-disable="${u.id}">${u.disabled?'เปิดใช้':'ระงับ'}</button>`:''}</div></td></tr>`).join('')||'<tr><td colspan="4">ไม่พบสมาชิก ลองค้นหาด้วยชื่ออื่นหรือล้างคำค้น</td></tr>'}
  </tbody></table></div>
  <div class="row pagination" aria-label="แบ่งหน้าสมาชิก"><button class="secondary" data-admin-page="${a.page-1}" ${a.page<=1?'disabled':''}>หน้าก่อน</button><span>หน้า ${a.page} จาก ${a.pages}</span><button class="secondary" data-admin-page="${a.page+1}" ${a.page>=a.pages?'disabled':''}>หน้าถัดไป</button></div></section>
- ${roomTools(a.rooms)}<section class="panel"><h2>รายการเครดิตล่าสุด</h2>${a.ledger.map(l=>`<p>${esc(l.username)} • ${l.amount>0?'+':''}${l.amount} • ${esc(l.reason)} <small>${new Date(l.at).toLocaleString('th-TH')}</small></p>`).join('')||'<p>ยังไม่มีรายการ</p>'}</section>`;
+ ${luckPanel(a)}${roomTools(a.rooms)}<section class="panel"><h2>รายการเครดิตล่าสุด</h2>${a.ledger.map(l=>`<p>${esc(l.username)} • ${l.amount>0?'+':''}${l.amount} • ${esc(l.reason)} <small>${new Date(l.at).toLocaleString('th-TH')}</small></p>`).join('')||'<p>ยังไม่มีรายการ</p>'}</section>`;
 }
 function showPasswordDialog(id,username){
  $('#password-dialog')?.remove();

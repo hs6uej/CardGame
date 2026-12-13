@@ -1,6 +1,7 @@
 import {manageAdmin} from './admin-tools.js';
 import {forumService} from './forum.js';
 import {petService} from './pet.js';
+import {setLuckResolver,luckFromConfig,luckView} from './luck.js';
 import http from 'node:http';
 import {readFileSync,writeFileSync,mkdirSync,existsSync,renameSync} from 'node:fs';
 import {resolve,extname} from 'node:path';
@@ -65,6 +66,8 @@ function viewRoom(r,u){const out={id:r.id,name:r.name,game:r.game,max:maxPlayers
 function settle(r){if(!r.state.done||r.settled)return;r.settled=true;if(r.players.some(isBot)){r.state.message+=' • เล่นกับบอท ไม่นับเครดิต';return;}const auto=[...(r.autoUsed||[])].filter(id=>r.players.includes(id));
  for(const id of r.players){const u=findPlayer(id);u.played++;if(r.state.winners.includes(id)&&!auto.includes(id)){u.wins++;if(u.role!=='guest')credit(u,100,'รางวัลชนะ '+r.game);}}
  if(auto.length)r.state.message+=` • ${auto.map(id=>findPlayer(id)?.name||'ผู้เล่น').join(', ')} ใช้เล่นอัตโนมัติ ไม่นับเครดิต`;save();}
+// ค่าดวง: every game module asks luck.js, which reads the admin's settings from the store.
+setLuckResolver((game,id)=>luckFromConfig(db.luck,game,id,bots.has(id)?'bots':guests.has(id)?'guests':null));
 const handleForum=forumService(db,save);
 const handlePet=petService(db,save,{notify:(id,text)=>notices.set(id,text)});
 const server=http.createServer(async(req,res)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','same-origin');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));};try{const url=new URL(req.url,'http://localhost');if(url.pathname==='/health')return send(200,{ok:true});if(!url.pathname.startsWith('/api/')){if(req.method!=='GET')return send(405,{error:'Method not allowed'});const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/slave-rules.js':'slave-rules.js','/slave-selection.js':'slave-selection.js','/cards.js':'cards.js','/cards.css':'cards.css','/theme.css':'theme.css','/forum.js':'forum.js','/admin-tools.js':'admin-tools.js','/uno.js':'uno.js','/uno.css':'uno.css','/slave.js':'slave.js','/slave.css':'slave.css','/poker.js':'poker.js','/pok.js':'pok.js','/bots-ui.js':'bots-ui.js','/lobby.css':'lobby.css','/pok.css':'pok.css','/kaeng.js':'kaeng.js','/kaeng.css':'kaeng.css','/maid.js':'maid.js','/maid.css':'maid.css','/snakes-board.js':'snakes-board.js','/snakes.js':'snakes.js','/snakes.css':'snakes.css','/checkers-rules.js':'checkers-rules.js','/checkers.js':'checkers.js','/checkers.css':'checkers.css','/poker-rules.js':'poker-rules.js','/poker.css':'poker.css','/monopoly-board.js':'monopoly-board.js','/monopoly.js':'monopoly.js','/monopoly.css':'monopoly.css','/chat.js':'chat.js','/pet.js':'pet.js','/pet.css':'pet.css','/chat.css':'chat.css'};const p=files[url.pathname];if(!p)return send(404,{error:'Not found'});res.setHeader('Content-Type',{'html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}[extname(p)]||'text/html; charset=utf-8');return res.end(readFileSync(resolve('public',p)));}
@@ -92,7 +95,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('X-Content-Type-Op
   if(!Number.isSafeInteger(requestedPage)||requestedPage<1||![10,25,50].includes(pageSize))throw Error('ข้อมูลแบ่งหน้าไม่ถูกต้อง');
   const filtered=db.users.filter(u=>u.username.toLowerCase().includes(q)||u.name.toLowerCase().includes(q));
   const total=filtered.length,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(requestedPage,pages);
-  return send(200,{users:filtered.slice((page-1)*pageSize,page*pageSize).map(publicUser),total,totalUsers:db.users.length,page,pageSize,pages,rooms:[...rooms.values()].map(r=>viewRoom(r,user)),ledger:db.ledger.slice(-100).reverse()});
+  return send(200,{users:filtered.slice((page-1)*pageSize,page*pageSize).map(publicUser),total,totalUsers:db.users.length,page,pageSize,pages,rooms:[...rooms.values()].map(r=>viewRoom(r,user)),ledger:db.ledger.slice(-100).reverse(),luck:luckView(db)});
  }
  if(req.method!=='POST')return send(404,{error:'Not found'});
  if(route==='/api/logout'){if(user.role==='guest')leaveGuest(user.id);sessions.delete(token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}

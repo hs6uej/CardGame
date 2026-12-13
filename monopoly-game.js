@@ -2,6 +2,7 @@
 // A turn: build/trade before rolling, roll, resolve the square (buy, auction, rent, buy-out, cards), then the turn passes on its own.
 import './public/monopoly-board.js';
 import {randomInt} from 'node:crypto';
+import {luck,luckyIndex} from './luck.js';
 const {BOARD,PROPERTY_GROUPS,JAIL,JAIL_FINE,owned,fullSet,rent,rentBoost,buyoutPrice,houseCost,netWorth,liquid,canBuild,canSellHouse,canSell}=globalThis.MonopolyBoard;
 export const MONO_DEFAULTS={startMoney:1500,maxRounds:30,salary:200,jackpot:true,buyout:true,auction:true,festival:true,lateRent:20,turnSeconds:60};
 export const REACTIONS=['😂','😱','🔥','😭','👏','🤑'];
@@ -72,7 +73,16 @@ function drawCard(g,id,deck,dice){const pile=g.deck[deck],n=pile.shift();pile.pu
  else if(c.kind==='seize'){const r=richest(g);const free=r===id?[]:owned(g,r).filter(i=>!g.houses[i]).sort((a,b)=>BOARD[a].price-BOARD[b].price);if(free.length){g.owner[free[0]]=id;ev(g,{k:'seize',by:id,target:r,sq:free[0]});}}
  else if(c.kind==='quake'){let lost=0;for(const i of Object.keys(g.houses)){g.houses[i]--;lost++;if(!g.houses[i])delete g.houses[i];}ev(g,{k:'quake',by:id,lost});}
  else if(c.kind==='richtax'){const r=richest(g);let paid=0;for(const o of alive(g))if(o!==r){const n=Math.min(g.money[r],c.amount);g.money[r]-=n;g.money[o]+=n;paid+=n;}ev(g,{k:'richtax',by:id,target:r,amount:paid});}}
-function roll(g,id){const d=[randomInt(1,7),randomInt(1,7)],sum=d[0]+d[1],dbl=d[0]===d[1];g.dice=d;
+// ค่าดวง: what a dice result is worth to the roller — rent owed, taxes, jail, salary for passing start, the jackpot, a free property.
+function diceWorth(g,id,a,b){const sum=a+b,dbl=a===b;
+ if(g.jail[id]!==undefined){if(!dbl)return -60;}else if(dbl&&g.doubles>=2)return -200;
+ const from=g.pos[id],to=(from+sum)%40,s=BOARD[to],o=g.owner[to];let v=(to<from?g.settings.salary:0)+(dbl&&g.jail[id]===undefined?15:0);
+ if(s.type==='gotojail')return v-200;
+ if(s.type==='tax')v-=s.amount||100;else if(s.type==='parking')v+=g.settings.jackpot?g.jackpot:0;
+ else if(s.price){if(o===undefined)v+=30;else if(o!==id&&!g.bankrupt.includes(o))v-=rent(g,to,sum);}
+ return v;}
+function luckyDice(g,id){const i=luckyIndex(luck('monopoly',id),36,k=>diceWorth(g,id,1+Math.floor(k/6),1+k%6),randomInt(36));return [1+Math.floor(i/6),1+i%6];}
+function roll(g,id){const d=luckyDice(g,id),sum=d[0]+d[1],dbl=d[0]===d[1];g.dice=d;
  if(g.jail[id]!==undefined){if(dbl){delete g.jail[id];ev(g,{k:'roll',by:id,dice:d,free:true});}
   else{g.jail[id]++;if(g.jail[id]<3||g.money[id]<JAIL_FINE){ev(g,{k:'roll',by:id,dice:d,stuck:true});nextTurn(g);return;}
    g.money[id]-=JAIL_FINE;give(g,sink(g),JAIL_FINE);delete g.jail[id];ev(g,{k:'roll',by:id,dice:d,fined:JAIL_FINE});}

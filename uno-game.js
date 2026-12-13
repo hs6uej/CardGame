@@ -1,5 +1,6 @@
 // UNO rules with host-selectable options. Defaults follow the official Mattel rules.
 import {randomInt} from 'node:crypto';
+import {luckyDraw} from './luck.js';
 export const COLORS=['red','yellow','green','blue'];
 export const UNO_DEFAULTS={handSize:7,drawFour:true,fourRule:true,drawMode:'one',stacking:false,unoCall:true,sevenZero:false};
 export function unoSettings(s={}){const d=UNO_DEFAULTS,bool=(k)=>typeof s[k]==='boolean'?s[k]:d[k];
@@ -13,7 +14,7 @@ export function unoDeck(set){const values=[0,...[1,2,3,4,5,6,7,8,9].flatMap(v=>[
 export function unoStart(g,settings){const set=g.settings=unoSettings(settings);g.deck=unoDeck(set);
  for(const id of g.ids)g.hands[id]=g.deck.splice(0,set.handSize);
  g.top=g.deck.splice(g.deck.findIndex(c=>typeof c.v==='number'),1)[0];g.color=g.top.s;g.discard=[];g.direction=1;g.stack=0;g.drawn=false;g.seq=0;g.events=[];}
-function take(g,id,count){let got=0;for(let i=0;i<count;i++){if(!g.deck.length)g.deck=shuffle(g.discard.splice(0));if(!g.deck.length)break;g.hands[id].push(g.deck.pop());got++;}return got;}
+function take(g,id,count){let got=0;for(let i=0;i<count;i++){if(!g.deck.length)g.deck=shuffle(g.discard.splice(0));if(!g.deck.length)break;luckyDraw('uno',id,g.deck,c=>(unoLegal(g,g.hands[id],c)?10:0)+(c.v==='+4'?5:c.s==='wild'?4:c.v==='+2'?3:typeof c.v==='string'?2:0));g.hands[id].push(g.deck.pop());got++;}return got;}
 // Whether card c may be played now from hand h.
 export function unoLegal(g,h,c){if(!c)return false;
  if(g.stack>0)return c.v==='+4'||(c.v==='+2'&&g.top.v==='+2');
