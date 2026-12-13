@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newPet,tick,petAct,petView,petService,levelOf,stageOf,statCap} from '../pet.js';
+import {newPet,tick,petAct,petView,petService,levelOf,stageOf,statCap,fighter,wildPet,newBattle,battleMove,battleReward,foeMove} from '../pet.js';
 const MIN=60000,H=60*MIN,t0=1e12;
 const hatched=()=>{const p=newPet('ember','ถ่าน',t0);for(let i=0;i<3;i++)petAct(p,{type:'tap'},t0);return p;};
 test('an egg needs three taps and nothing else works before it hatches',()=>{
@@ -44,3 +44,36 @@ test('pet service: members only, one pet each, persistence and leaderboard',()=>
  call({action:'tap'});call({action:'tap'});const born=call({action:'tap'});assert.equal(born.event.kind,'hatch');assert.equal(born.pet.mood,'happy');assert.equal(saves,4);
  assert.equal(call(null,b).pet,null);assert.deepEqual(call(null,b).top.map(t=>[t.owner,t.name]),[['Alice','น้ำ']]);
  assert.equal(call({action:'release'}).pet,null);assert.equal(db.pets.a,undefined);});
+test('battle rounds: speed order, guard, charge, special with elements, and rewards',()=>{
+ const mid=()=>.5,mine=hatched(),leaf=newPet('leaf','ใบ',t0);leaf.egg=0;
+ const f=fighter(mine);assert.equal(f.maxHp,60+10+mine.def*3);assert.equal(f.hp,f.maxHp);assert.equal(f.stage,'baby');
+ const b=newBattle(mine,leaf,{owner:'Bob'});assert.equal(b.foe.owner,'Bob');
+ assert.throws(()=>battleMove(b,'bite',mid));assert.throws(()=>battleMove(b,'special',mid),/พลัง/);
+ // rand .5: nobody misses, the foe attacks (.5 < .78), damage is the unrandomised midpoint.
+ battleMove(b,'attack',mid);assert.deepEqual(b.log.map(l=>l.side),['me','foe'],'ember (spd 4) outruns leaf (spd 3)');
+ assert.equal(b.log[0].dmg,Math.round(8+6*1.6+1-6*.6));assert.equal(b.foe.hp,b.foe.maxHp-b.log[0].dmg);assert.equal(b.me.charge,1);
+ const hp=b.me.hp;battleMove(b,'guard',mid);const hit=b.log.at(-1);assert.equal(hit.blocked,true);assert.equal(hp-b.me.hp,hit.dmg);assert.ok(hit.dmg<b.log[1].dmg);assert.equal(b.me.charge,3);
+ battleMove(b,'special',mid);const sp=b.log.find(l=>l.move==='special'&&l.side==='me');assert.equal(sp.elem,1.3,'fire beats leaf');assert.ok(sp.dmg>b.log[0].dmg*1.5);assert.equal(b.me.charge,0);
+ assert.equal(b.foe.charge,3);assert.equal(foeMove(b,mid),'special');b.foe.hp=b.foe.maxHp;b.me.hp=b.me.maxHp;battleMove(b,'attack',mid);assert.equal(b.log.at(-1).elem,.8,'leaf special is weak against fire');
+ b.foe.hp=1;while(!b.done)battleMove(b,'attack',mid);assert.equal(b.result,'win');assert.equal(b.foe.hp,0);assert.throws(()=>battleMove(b,'attack',mid),/จบ/);
+ const xp=mine.xp;assert.equal(battleReward(mine,b).xp,18);assert.equal(mine.xp,xp+18);assert.equal(mine.wins,1);
+ const lost=newBattle(leaf,mine);lost.done=true;lost.result='lose';assert.equal(battleReward(leaf,lost).xp,5);assert.equal(leaf.losses,1);
+ const w=wildPet(5,()=>0);assert.equal(w.species,'leaf');assert.equal(levelOf(w.xp),4);assert.equal(w.def,6+3);
+ const slow=newBattle(mine,leaf);slow.foe.spd=99;battleMove(slow,'attack',()=>.1);assert.equal(slow.log[0].side,'foe');assert.equal(slow.log[1].miss,true,'a much faster pet can dodge');});
+test('arena service: rivals, wild fights, energy cost, flee and cleanup',()=>{
+ const db={users:[{id:'a',name:'Alice'},{id:'b',name:'Bob'},{id:'c',name:'Cat'}]},service=petService(db,()=>{});
+ const user=id=>({id,role:'user'}),call=(body,id='a')=>{let result;service({method:body?'POST':'GET'},new URL('http://localhost/api/pet'),body,user(id),(status,data)=>result={status,...data});return result;};
+ const hatch=(id,species)=>{call({action:'adopt',species,name:id+'pet'},id);for(let i=0;i<3;i++)call({action:'tap'},id);};
+ call({action:'adopt',species:'ember',name:'apet'});assert.throws(()=>call({action:'battle',target:'wild'}),/ฟักไข่/);for(let i=0;i<3;i++)call({action:'tap'});
+ hatch('b','drop');call({action:'adopt',species:'leaf',name:'egg'},'c');
+ assert.deepEqual(call().rivals.map(r=>[r.id,r.owner,r.name]),[['b','Bob','bpet']],'eggs and your own pet are not rivals');assert.equal(call().battle,null);
+ for(const target of['a','c','nobody','__proto__',undefined])assert.throws(()=>call({action:'battle',target}),/ไม่พบ/);assert.throws(()=>call({action:'move',move:'attack'}));
+ const energy=db.pets.a.energy,started=call({action:'battle',target:'b'});assert.equal(started.battle.foe.owner,'Bob');assert.equal(started.battle.foe.species,'drop');assert.equal(db.pets.a.energy,energy-15);
+ assert.throws(()=>call({action:'battle',target:'wild'}),/กำลังประลอง/);assert.throws(()=>call({action:'feed',food:'snack'}),/กำลังประลอง/);assert.throws(()=>call({action:'battle-end'}));
+ let r=started;for(let i=0;i<200&&!r.battle.done;i++)r=call({action:'move',move:r.battle.me.charge>=3?'special':'attack'});
+ assert.ok(r.battle.done);assert.ok(['win','lose'].includes(r.battle.result));assert.equal(r.pet.wins+r.pet.losses,1);assert.equal(r.event.xp,r.battle.reward.xp);assert.equal(db.pets.b.wins+db.pets.b.losses,0,'the defender keeps a clean record');
+ assert.throws(()=>call({action:'move',move:'attack'}));assert.equal(call({action:'battle-end'}).battle,null);
+ db.pets.a.energy=100;db.pets.a.hunger=100;const wild=call({action:'battle',target:'wild'});assert.equal(wild.battle.foe.owner,null);
+ const fled=call({action:'flee'});assert.equal(fled.battle.result,'flee');assert.equal(fled.event.xp,0);assert.equal(fled.pet.losses,r.pet.losses+1);
+ assert.equal(call({action:'feed',food:'snack'}).battle,null,'caring for the pet closes a finished fight');
+ db.pets.a.energy=10;assert.throws(()=>call({action:'battle',target:'wild'}),/เหนื่อย/);});

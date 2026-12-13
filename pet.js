@@ -13,6 +13,7 @@ export const levelOf=xp=>1+Math.floor(Math.sqrt(xp/10));
 export const xpForLevel=l=>10*(l-1)**2;
 export const stageOf=level=>[...STAGES].reverse().find(s=>level>=s.level);
 export const statCap=level=>5+level*3;
+export const maxHp=(level,def)=>60+level*10+def*3;
 export function newPet(species,name,now=Date.now()){
  if(!Object.hasOwn(SPECIES,species))throw Error('เลือกสายพันธุ์ก่อน');
  if(typeof name!=='string'||!name.trim()||name.trim().length>16)throw Error('ชื่อสัตว์เลี้ยงต้องยาว 1–16 ตัว');
@@ -57,18 +58,61 @@ export function petView(p,now=Date.now()){
  const mood=p.egg?'egg':p.fainted?'faint':p.asleep?'sleep':p.sick?'sick':p.hunger<25||p.happy<25||p.clean<25?'sad':p.happy>=70&&p.hunger>=50?'happy':'ok';
  const {poopT,sickT,at,...rest}=p;
  return {...rest,level,stage:stage.id,stageName:stage.name,nextStage:next?{name:next.name,level:next.level}:null,xpFloor:xpForLevel(level),xpNext:xpForLevel(level+1),cap:statCap(level),mood,
-  maxHp:40+level*6+p.def*2,power:p.str+p.def+p.spd+level*2,ageHours:Math.floor((now-p.born)/3600000),element:SPECIES[p.species].element,speciesName:SPECIES[p.species].name};}
+  maxHp:maxHp(level,p.def),power:p.str+p.def+p.spd+level*2,ageHours:Math.floor((now-p.born)/3600000),element:SPECIES[p.species].element,speciesName:SPECIES[p.species].name};}
+// สนามประลอง: turn-based fights against another member's pet (played by the server, so the owner need not be online) or a wild one.
+// Each round both sides pick attack / guard / special; the faster pet acts first. Special needs 3 charge and uses the element wheel.
+export const BEATS={ember:'leaf',leaf:'puff',puff:'drop',drop:'ember'};
+const MOVES=['attack','guard','special'];
+export function fighter(p,extra={}){const level=levelOf(p.xp),hp=maxHp(level,p.def);return {name:p.name,species:p.species,stage:stageOf(level).id,level,str:p.str,def:p.def,spd:p.spd,hp,maxHp:hp,charge:0,guard:false,...extra};}
+export function wildPet(level,rand=Math.random){const ids=Object.keys(SPECIES),species=ids[Math.floor(rand()*ids.length)],l=Math.max(1,level+Math.floor(rand()*3)-1),b=SPECIES[species].base,grow=Math.floor((l-1)*1.2);return {name:SPECIES[species].name+'ป่า',species,xp:xpForLevel(l),str:b.str+grow,def:b.def+grow,spd:b.spd+grow};}
+export const newBattle=(mine,theirs,foeExtra={})=>({me:fighter(mine),foe:fighter(theirs,foeExtra),round:0,log:[],done:false,result:null});
+function strike(a,d,special,rand){
+ if(rand()<Math.max(0,Math.min(.25,(d.spd-a.spd)*.02)))return {miss:true};
+ const elem=!special?1:BEATS[a.species]===d.species?1.3:BEATS[d.species]===a.species?.8:1;
+ const dmg=Math.max(1,Math.round(((8+a.str*1.6+a.level)*(special?1.6:1)*elem*(.85+rand()*.3)-d.def*.6)*(d.guard?.5:1)));
+ d.hp=Math.max(0,d.hp-dmg);return {dmg,...(elem!==1?{elem}:{}),...(d.guard?{blocked:true}:{})};}
+export const foeMove=(b,rand=Math.random)=>b.foe.charge>=3?'special':b.foe.hp<b.foe.maxHp*.3&&rand()<.35?'guard':rand()<.78?'attack':'guard';
+export function battleMove(b,move,rand=Math.random){
+ if(b.done)throw Error('การประลองจบแล้ว');if(!MOVES.includes(move))throw Error('เลือกท่าก่อน');if(move==='special'&&b.me.charge<3)throw Error('พลังยังไม่เต็ม ใช้ท่าไม้ตายไม่ได้');
+ const moves={me:move,foe:foeMove(b,rand)};b.round++;b.me.guard=moves.me==='guard';b.foe.guard=moves.foe==='guard';
+ for(const side of b.me.spd>=b.foe.spd?['me','foe']:['foe','me']){const a=b[side],d=b[side==='me'?'foe':'me'],m=moves[side];
+  if(m==='guard'){b.log.push({round:b.round,side,move:m});continue;}
+  b.log.push({round:b.round,side,move:m,...strike(a,d,m==='special',rand)});if(d.hp<=0)break;}
+ for(const side of['me','foe']){const f=b[side],m=moves[side];f.charge=m==='special'?0:Math.min(3,f.charge+(m==='guard'?2:1));}
+ if(b.log.length>40)b.log.splice(0,b.log.length-40);
+ if(b.me.hp<=0||b.foe.hp<=0){b.done=true;b.result=b.foe.hp<=0?'win':'lose';}
+ return b;}
+// Books the result on the pet: XP either way (more for a win), the win/loss record, mood and appetite.
+export function battleReward(p,b){
+ const win=b.result==='win',xp=win?15+b.foe.level*3:b.result==='lose'?5:0;
+ if(win)p.wins++;else p.losses++;p.happy=clamp(p.happy+(win?10:-8));p.hunger=clamp(p.hunger-8);
+ b.reward={xp,...gain(p,xp)};return b.reward;}
 export function petService(db,save){
  if(!db.pets){db.pets={};}
  const speciesList=Object.entries(SPECIES).map(([id,s])=>({id,...s}));
  const top=now=>Object.entries(db.pets).filter(([,p])=>!p.egg).map(([id,p])=>{const u=db.users.find(u=>u.id===id);return u?{owner:u.name,name:p.name,species:p.species,level:levelOf(p.xp),stage:stageOf(levelOf(p.xp)).id,power:p.str+p.def+p.spd+levelOf(p.xp)*2}:null;}).filter(Boolean).sort((a,b)=>b.power-a.power).slice(0,5);
+ // Fights live in memory only: a restart simply ends them.
+ const battles=new Map(),BATTLE_ENERGY=15,power=p=>p.str+p.def+p.spd+levelOf(p.xp)*2;
+ const rivals=id=>{const mine=db.pets[id];if(!mine||mine.egg)return [];return Object.entries(db.pets).filter(([o,p])=>o!==id&&!p.egg).map(([o,p])=>{const u=db.users.find(u=>u.id===o);return u?{id:o,owner:u.name,name:p.name,species:p.species,level:levelOf(p.xp),stage:stageOf(levelOf(p.xp)).id,power:power(p)}:null;}).filter(Boolean).sort((a,b)=>Math.abs(a.power-power(mine))-Math.abs(b.power-power(mine))).slice(0,12);};
+ const state=(user,now)=>{const p=db.pets[user.id];return {pet:p?petView(p,now):null,species:speciesList,top:top(now),rivals:rivals(user.id),battle:battles.get(user.id)||null,battleEnergy:BATTLE_ENERGY};};
  return (req,url,body,user,send)=>{
   if(url.pathname!=='/api/pet')return false;
   if(user.role==='guest'){send(403,{error:'สมัครสมาชิกเพื่อเลี้ยงสัตว์เลี้ยงของคุณเอง'});return true;}
   const now=Date.now(),p=db.pets[user.id];
-  if(req.method==='GET'){send(200,{pet:p?petView(p,now):null,species:speciesList,top:top(now)});return true;}
-  let event;
-  if(body.action==='adopt'){if(p)throw Error('คุณมีสัตว์เลี้ยงอยู่แล้ว');db.pets[user.id]=newPet(body.species,body.name,now);event={kind:'adopt'};}
-  else if(body.action==='release'){if(!p)throw Error('ยังไม่มีสัตว์เลี้ยง');delete db.pets[user.id];event={kind:'release'};}
-  else{if(!p)throw Error('ยังไม่มีสัตว์เลี้ยง รับไข่มาเลี้ยงก่อน');event=petAct(p,{...body,type:body.action},now);}
-  save();const cur=db.pets[user.id];send(200,{pet:cur?petView(cur,now):null,species:speciesList,top:top(now),event});return true;};}
+  if(req.method==='GET'){send(200,state(user,now));return true;}
+  let event;const b=battles.get(user.id),act=body.action;
+  if(act==='adopt'){if(p)throw Error('คุณมีสัตว์เลี้ยงอยู่แล้ว');db.pets[user.id]=newPet(body.species,body.name,now);event={kind:'adopt'};}
+  else if(act==='release'){if(!p)throw Error('ยังไม่มีสัตว์เลี้ยง');delete db.pets[user.id];battles.delete(user.id);event={kind:'release'};}
+  else if(!p)throw Error('ยังไม่มีสัตว์เลี้ยง รับไข่มาเลี้ยงก่อน');
+  else if(act==='battle'){if(b&&!b.done)throw Error('กำลังประลองอยู่');tick(p,now);
+   if(p.egg)throw Error('ฟักไข่ก่อนนะ');if(p.fainted)throw Error(`${p.name}สลบอยู่ พาไปหาหมอก่อน`);if(p.asleep)throw Error(`${p.name}หลับอยู่ ปลุกก่อนนะ`);if(p.sick)throw Error(`${p.name}ป่วยอยู่ ให้ยาก่อน`);
+   if(p.energy<BATTLE_ENERGY)throw Error(`${p.name}เหนื่อยเกินไป ให้นอนพักก่อน`);if(p.hunger<15)throw Error(`${p.name}หิวเกินกว่าจะสู้`);
+   let foe,extra;if(body.target==='wild'){foe=wildPet(levelOf(p.xp));extra={owner:null};}
+   else{const owner=typeof body.target==='string'&&body.target!==user.id&&Object.hasOwn(db.pets,body.target)?db.users.find(u=>u.id===body.target):null;foe=owner&&db.pets[owner.id];if(!foe||foe.egg)throw Error('ไม่พบคู่ต่อสู้');extra={owner:owner.name};}
+   p.energy=clamp(p.energy-BATTLE_ENERGY);battles.set(user.id,newBattle(p,foe,extra));event={kind:'battle'};}
+  else if(act==='move'||act==='flee'){if(!b||b.done)throw Error('ยังไม่ได้เริ่มประลอง');
+   if(act==='flee'){b.done=true;b.result='flee';}else battleMove(b,body.move);
+   event={kind:act,...(b.done?battleReward(p,b):{})};}
+  else if(act==='battle-end'){if(b&&!b.done)throw Error('การประลองยังไม่จบ');battles.delete(user.id);event={kind:'battle-end'};}
+  else{if(b&&!b.done)throw Error('กำลังประลองอยู่ สู้ให้จบก่อน');battles.delete(user.id);event=petAct(p,{...body,type:act},now);}
+  save();send(200,{...state(user,now),event});return true;};}
