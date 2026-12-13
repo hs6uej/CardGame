@@ -1,6 +1,6 @@
 import {manageAdmin} from './admin-tools.js';
 import {forumService} from './forum.js';
-import {petService} from './pet.js';
+import {petService,adminPetList} from './pet.js';
 import {setLuckResolver,luckFromConfig,luckView} from './luck.js';
 import http from 'node:http';
 import {readFileSync,writeFileSync,mkdirSync,existsSync,renameSync} from 'node:fs';
@@ -95,7 +95,7 @@ const server=http.createServer(async(req,res)=>{res.setHeader('X-Content-Type-Op
   if(!Number.isSafeInteger(requestedPage)||requestedPage<1||![10,25,50].includes(pageSize))throw Error('ข้อมูลแบ่งหน้าไม่ถูกต้อง');
   const filtered=db.users.filter(u=>u.username.toLowerCase().includes(q)||u.name.toLowerCase().includes(q));
   const total=filtered.length,pages=Math.max(1,Math.ceil(total/pageSize)),page=Math.min(requestedPage,pages);
-  return send(200,{users:filtered.slice((page-1)*pageSize,page*pageSize).map(publicUser),total,totalUsers:db.users.length,page,pageSize,pages,rooms:[...rooms.values()].map(r=>viewRoom(r,user)),ledger:db.ledger.slice(-100).reverse(),luck:luckView(db)});
+  return send(200,{users:filtered.slice((page-1)*pageSize,page*pageSize).map(publicUser),total,totalUsers:db.users.length,page,pageSize,pages,rooms:[...rooms.values()].map(r=>viewRoom(r,user)),ledger:db.ledger.slice(-100).reverse(),luck:luckView(db),pets:adminPetList(db)});
  }
  if(req.method!=='POST')return send(404,{error:'Not found'});
  if(route==='/api/logout'){if(user.role==='guest')leaveGuest(user.id);sessions.delete(token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}

@@ -99,6 +99,33 @@ function reward(p,result,foeLevel){
  if(win)p.wins++;else p.losses++;p.happy=clamp(p.happy+(win?10:-8));p.hunger=clamp(p.hunger-8);
  return {xp,...gain(p,xp)};}
 export function battleReward(p,b){return b.reward=reward(p,b.result,b.foe.level);}
+// Admin tools: list every member's pet and edit, restore, delete or hand one out. Called from /api/admin (admin-only).
+const CARE=['hunger','happy','energy','clean','health'],FLAGS=['sick','asleep','fainted'];
+export function adminPetList(db,now=Date.now()){
+ return Object.entries(db.pets||{}).map(([id,p])=>{const u=db.users.find(u=>u.id===id);if(!u)return null;tick(p,now);const level=levelOf(p.xp);
+  return {id,owner:u.name,username:u.username,name:p.name,species:p.species,egg:p.egg,level,stage:stageOf(level).id,xp:p.xp,str:p.str,def:p.def,spd:p.spd,...Object.fromEntries(CARE.map(k=>[k,Math.round(p[k])])),poops:p.poops,sick:p.sick,asleep:p.asleep,fainted:p.fainted,wins:p.wins,losses:p.losses};})
+  .filter(Boolean).sort((a,b)=>b.level-a.level||a.username.localeCompare(b.username)).slice(0,200);}
+// {op:'create',username,species,name} | {op:'delete'|'restore',id} | {op:'set',id,values:{name,species,level,xp,str,def,spd,hunger…health,wins,losses,sick,asleep,fainted,hatch}}
+export function adminPetEdit(db,body,now=Date.now()){
+ db.pets||={};const int=(v,min,max,label)=>{if(!Number.isInteger(v)||v<min||v>max)throw Error(`${label}ต้องเป็นจำนวนเต็ม ${min}–${max}`);return v;};
+ if(body.op==='create'){const u=db.users.find(u=>typeof body.username==='string'&&u.username.toLowerCase()===body.username.trim().toLowerCase());if(!u)throw Error('ไม่พบสมาชิกชื่อนี้');if(Object.hasOwn(db.pets,u.id))throw Error('สมาชิกคนนี้มีสัตว์เลี้ยงอยู่แล้ว');
+  const p=newPet(body.species,body.name,now);p.egg=0;db.pets[u.id]=p;return;}
+ const p=typeof body.id==='string'&&Object.hasOwn(db.pets,body.id)?db.pets[body.id]:null;if(!p)throw Error('ไม่พบสัตว์เลี้ยงตัวนี้');
+ if(body.op==='delete'){delete db.pets[body.id];return;}
+ tick(p,now);
+ if(body.op==='restore'){Object.assign(p,{hunger:100,happy:100,energy:100,clean:100,health:100,poops:0,poopT:0,sickT:0,sick:false,asleep:false,fainted:false});return;}
+ if(body.op!=='set'||!body.values||typeof body.values!=='object')throw Error('คำสั่งไม่ถูกต้อง');
+ const v=body.values,next={};
+ if(v.name!==undefined){if(typeof v.name!=='string'||!v.name.trim()||v.name.trim().length>16)throw Error('ชื่อสัตว์เลี้ยงต้องยาว 1–16 ตัว');next.name=v.name.trim();}
+ if(v.species!==undefined){if(!Object.hasOwn(SPECIES,v.species))throw Error('ไม่รู้จักสายพันธุ์นี้');next.species=v.species;}
+ if(v.xp!==undefined)next.xp=int(v.xp,0,1000000,'XP ');
+ if(v.level!==undefined&&int(v.level,1,99,'เลเวล')!==levelOf(next.xp??p.xp))next.xp=xpForLevel(v.level);
+ for(const k of['str','def','spd'])if(v[k]!==undefined)next[k]=int(v[k],0,999,'ค่าพลัง');
+ for(const k of CARE)if(v[k]!==undefined)next[k]=int(v[k],0,100,'ค่าสถานะ');
+ for(const k of['wins','losses'])if(v[k]!==undefined)next[k]=int(v[k],0,1000000,'สถิติ');
+ for(const k of FLAGS)if(v[k]!==undefined){if(typeof v[k]!=='boolean')throw Error('คำสั่งไม่ถูกต้อง');next[k]=v[k];}
+ if(v.hatch===true&&p.egg){next.egg=0;next.born=now;}
+ Object.assign(p,next);if(next.sick===false)p.sickT=0;if(p.fainted)p.asleep=false;else if(next.fainted===false&&p.health<=0)p.health=50;}
 export function petService(db,save,{notify=()=>{}}={}){
  if(!db.pets){db.pets={};}
  const speciesList=Object.entries(SPECIES).map(([id,s])=>({id,...s}));

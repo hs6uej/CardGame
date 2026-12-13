@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {newPet,tick,petAct,petView,petService,levelOf,stageOf,statCap,fighter,wildPet,newBattle,battleMove,battleReward,foeMove} from '../pet.js';
+import {newPet,tick,petAct,petView,petService,levelOf,stageOf,statCap,fighter,wildPet,newBattle,battleMove,battleReward,foeMove,adminPetList,adminPetEdit} from '../pet.js';
+import {manageAdmin} from '../admin-tools.js';
 const MIN=60000,H=60*MIN,t0=1e12;
 const hatched=()=>{const p=newPet('ember','ถ่าน',t0);for(let i=0;i<3;i++)petAct(p,{type:'tap'},t0);return p;};
 test('an egg needs three taps and nothing else works before it hatches',()=>{
@@ -110,3 +111,22 @@ test('live duel: invite, accept, simultaneous hidden picks, round timer, forfeit
  for(let i=0;i<200&&!call().battle.done;i++)for(const id of['a','b']){const b=call(null,id).battle;if(!b.done&&!b.myPick)call({action:'move',move:b.me.charge>=3?'special':'attack'},id);}
  const ra=call().battle,rb=call(null,'b').battle;assert.deepEqual([ra.result,rb.result].sort(),['lose','win']);assert.equal(db.pets.a.wins+db.pets.b.wins,2);assert.equal(db.pets.a.losses+db.pets.b.losses,2);
  t.mock.timers.tick(301000);assert.equal(call().battle,null,'finished duels are cleared after five minutes');});
+test('admin pet tools: list, create, edit every field, restore and delete',()=>{
+ const db={users:[{id:'adm',username:'boss',name:'Boss',role:'admin'},{id:'u1',username:'uone',name:'One',role:'user'},{id:'u2',username:'utwo',name:'Two',role:'user'}]},ctx={db,rooms:new Map(),sessions:new Map(),save(){}},admin=db.users[0];
+ const run=(body,actor=admin)=>manageAdmin(ctx,{action:'pet',...body},actor);
+ assert.throws(()=>run({op:'create',username:'uone',species:'leaf',name:'x'},db.users[1]),/แอดมิน/);
+ assert.throws(()=>run({op:'create',username:'ghost',species:'leaf',name:'x'}),/ไม่พบ/);assert.throws(()=>run({op:'create',username:'uone',species:'dragon',name:'x'}));
+ run({op:'create',username:'UONE',species:'leaf',name:'ใบ'});assert.equal(db.pets.u1.egg,0);assert.throws(()=>run({op:'create',username:'uone',species:'drop',name:'y'}),/มีสัตว์เลี้ยงอยู่แล้ว/);
+ db.pets.u2=newPet('ember','ไข่',Date.now());
+ assert.deepEqual(adminPetList(db).map(p=>[p.username,p.name,p.level,p.egg]),[['uone','ใบ',1,0],['utwo','ไข่',1,3]]);
+ for(const values of[{level:0},{level:100},{str:-1},{str:1000},{hunger:101},{xp:1.5},{name:''},{name:'x'.repeat(17)},{species:'cat'},{sick:'yes'},{wins:-1}])assert.throws(()=>run({op:'set',id:'u1',values}),undefined,JSON.stringify(values));
+ assert.throws(()=>run({op:'set',id:'nobody',values:{}}),/ไม่พบ/);assert.throws(()=>run({op:'set',id:'__proto__',values:{}}),/ไม่พบ/);assert.throws(()=>run({op:'boom',id:'u1'}));
+ run({op:'set',id:'u1',values:{name:' เทพ ',species:'puff',level:10,str:500,def:40,spd:40,hunger:5,health:1,wins:9,losses:2,sick:true}});
+ const p=db.pets.u1;assert.equal(p.name,'เทพ');assert.equal(p.species,'puff');assert.equal(levelOf(p.xp),10);assert.equal(p.xp,810);assert.equal(p.str,500,'above the level cap on purpose');assert.equal(p.sick,true);assert.equal(p.wins,9);
+ assert.equal(petView(p).stage,'adult');
+ run({op:'set',id:'u1',values:{xp:815}});assert.equal(p.xp,815);run({op:'set',id:'u1',values:{level:10,xp:999}});assert.equal(p.xp,999,'same level keeps the XP given');
+ run({op:'set',id:'u1',values:{fainted:true,asleep:true}});assert.equal(p.asleep,false,'a fainted pet is not asleep');
+ run({op:'restore',id:'u1'});assert.deepEqual([p.hunger,p.happy,p.energy,p.clean,p.health,p.sick,p.fainted,p.poops],[100,100,100,100,100,false,false,0]);
+ run({op:'set',id:'u2',values:{hatch:true}});assert.equal(db.pets.u2.egg,0);
+ run({op:'delete',id:'u2'});assert.equal(db.pets.u2,undefined);
+ manageAdmin(ctx,{action:'delete-user',id:'u1'},admin);assert.equal(db.pets.u1,undefined,'deleting a member removes their pet');});

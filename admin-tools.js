@@ -1,10 +1,12 @@
 import {randomUUID,randomBytes,scryptSync} from 'node:crypto';
 import {setLuck} from './luck.js';
+import {adminPetEdit} from './pet.js';
 export function manageAdmin({db,rooms,sessions,save},body,actor){
- const actions=['create-user','role','delete-user','kick','close-room','luck'];
+ const actions=['create-user','role','delete-user','kick','close-room','luck','pet'];
  if(!actions.includes(body.action))return false;
  if(actor.role!=='admin')throw Error('เฉพาะแอดมิน');
  if(body.action==='luck'){setLuck(db,body);save();return true;}
+ if(body.action==='pet'){adminPetEdit(db,body);save();return true;}
  if(body.action==='create-user'){
   const username=typeof body.username==='string'?body.username.trim():'';
   const name=typeof body.name==='string'?body.name.trim():'';
@@ -24,7 +26,7 @@ export function manageAdmin({db,rooms,sessions,save},body,actor){
   const removingAdmin=target.role==='admin'&&(body.action==='delete-user'||body.role==='user');
   if(removingAdmin&&!target.disabled&&db.users.filter(u=>u.role==='admin'&&!u.disabled).length<=1)throw Error('ต้องเหลือแอดมินที่ใช้งานได้อย่างน้อย 1 คน');
   if(body.action==='role')target.role=body.role;
-  else {for(const room of rooms.values())if(room.players.includes(target.id))removePlayer(room,target.id);db.users=db.users.filter(u=>u.id!==target.id);if(db.luck?.users)delete db.luck.users[target.id];}
+  else {for(const room of rooms.values())if(room.players.includes(target.id))removePlayer(room,target.id);db.users=db.users.filter(u=>u.id!==target.id);if(db.luck?.users)delete db.luck.users[target.id];if(db.pets)delete db.pets[target.id];}
   for(const [token,s]of sessions)if(s.id===target.id)sessions.delete(token);
   save();return true;
  }
