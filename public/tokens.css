@@ -1,0 +1,24 @@
+/* Hallmark · tokens: Hum, cut paper. Every colour and face on the main pages is declared here; the game tables keep their own files. */
+:root{
+  color-scheme:light;
+  --color-paper:oklch(97% 0.012 95);--color-paper-2:oklch(94.5% 0.018 95);--color-paper-3:oklch(91% 0.022 95);
+  --color-ink:oklch(20% 0.014 255);--color-ink-2:oklch(29% 0.014 255);--color-muted:oklch(47% 0.014 255);
+  --color-rule:oklch(87% 0.016 95);
+  --color-accent:oklch(87% 0.175 96);--color-accent-deep:oklch(72% 0.16 92);--color-accent-ink:oklch(20% 0.014 255);
+  --color-accent-2:oklch(50% 0.17 250);--color-accent-3:oklch(70% 0.2 22);--color-accent-3-deep:oklch(55% 0.19 24);
+  --color-mint:oklch(82% 0.15 152);--color-mint-deep:oklch(48% 0.12 155);--color-focus:oklch(50% 0.17 250);
+  --color-card:oklch(98.8% 0.007 95);--color-edge:oklch(83% 0.04 88);--color-fringe:oklch(99.2% 0.006 95);
+  --color-kraft:oklch(63% 0.085 62);--color-sand:oklch(77% 0.1 76);--color-sugar:oklch(89% 0.035 236);
+  --color-hill-1:oklch(94.5% 0.03 118);--color-hill-2:oklch(91.5% 0.045 135);--color-leaf:oklch(64% 0.15 150);
+  --color-error:oklch(52% 0.19 27);--color-success:oklch(50% 0.12 150);
+  --color-coral-wash:oklch(93% 0.045 22);--color-pear-wash:oklch(94% 0.08 98);
+  /* The theme's face is Chillax, which has no Thai glyphs and cannot load under this site's CSP; the stack is the rounded system face, then each platform's Thai face. */
+  --font-display:ui-rounded,"Leelawadee UI","Noto Sans Thai",Thonburi,Tahoma,sans-serif;--font-body:var(--font-display);
+  --radius-card:24px;--radius-stock:16px;--radius-input:14px;--radius-pill:999px;
+  --shadow-card:0 1px 2px oklch(20% 0.014 255 / 0.06),0 12px 28px -14px oklch(20% 0.014 255 / 0.22);
+  --shadow-lift:0 2px 3px oklch(20% 0.014 255 / 0.1),6px 14px 22px -8px oklch(20% 0.014 255 / 0.2);
+  --grain:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E");
+  --ctl-h:40px;--edge:4px;
+  --dur-micro:120ms;--dur-short:220ms;--ease-snap:cubic-bezier(0.22,1,0.36,1);
+  --line:var(--color-rule);
+}
